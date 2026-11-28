@@ -1,5 +1,8 @@
 import { CROPS, STRUCTS } from '../data/defs';
+import type { Selection } from '../render/renderer';
 import { isPlantingSeason, type Game, type Rect } from '../sim/game';
+
+export type { Selection };
 
 export type Tool =
   | { kind: 'chop' | 'mine' | 'cancel' | 'rally' }
@@ -10,7 +13,7 @@ export type Tool =
 export const ui = {
   tool: null as Tool | null,
   drag: null as Rect | null,
-  selected: null as number | null,
+  sel: null as Selection | null,
 };
 
 export function sameTool(a: Tool | null, b: Tool): boolean {

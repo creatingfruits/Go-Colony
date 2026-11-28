@@ -1,10 +1,12 @@
 import { CROPS, ITEM_INFO, ITEM_ORDER, ROLE_NAME, SEASONS, STATUS_NAMES, STRUCTS } from '../data/defs';
 import type { Camera } from '../render/camera';
-import { formatDate, isPlantingSeason, seasonOf, taskLabel, TICKS_PER_MONTH, type Colonist, type Game } from '../sim/game';
+import { formatClock, formatDate, isNight, isPlantingSeason, seasonOf, taskLabel, TICKS_PER_MONTH, type Game } from '../sim/game';
+import { describe, inspectAt, type Card } from './inspect';
 import { sameTool, toolLabel, ui, type Tool } from './state';
 
 interface MenuItem {
   label: string | (() => string);
+  icon?: string;
   hint?: string;
   run: () => void;
   active?: () => boolean;
@@ -27,6 +29,8 @@ const face = (mood: number) => (mood >= 65 ? '😀' : mood >= 40 ? '😐' : '�
 export interface HudHooks {
   save(): Promise<void>;
   newGame(): void;
+  /** Anel de feedback no tile tocado. */
+  ping(tx: number, ty: number, color?: string): void;
 }
 
 export class Hud {
@@ -39,6 +43,7 @@ export class Hud {
   private toastTimer = 0;
   private lastSlow = 0;
   private overShown = false;
+  private cardHtml = '';
 
   constructor(
     private game: Game,
@@ -54,7 +59,11 @@ export class Hud {
     $('btn-events').addEventListener('click', () => this.openEvents());
     $('btn-game').addEventListener('click', () => this.openGameMenu());
     $('banner-x').addEventListener('click', () => this.setTool(null));
-    $('card-x').addEventListener('click', () => (ui.selected = null));
+    $('card-x').addEventListener('click', () => (ui.sel = null));
+    $('card-actions').addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-card]');
+      if (el) this.cardAction(el.dataset.card!);
+    });
     $('modal').addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
       if (t.id === 'modal') return this.closeModal();
@@ -70,8 +79,8 @@ export class Hud {
 
   // ------------------------------------------------------------ menu lateral
 
-  private tool(label: string, t: Tool, hint?: string): MenuItem {
-    return { label, hint, run: () => this.setTool(t), active: () => sameTool(ui.tool, t) };
+  private tool(label: string, icon: string, t: Tool, hint?: string): MenuItem {
+    return { label, icon, hint, run: () => this.setTool(t), active: () => sameTool(ui.tool, t) };
   }
 
   private pages(): Record<string, MenuItem[]> {
@@ -79,24 +88,25 @@ export class Hud {
     const g = this.game;
     return {
       main: [
-        { label: 'Pedidos', run: () => this.showPage('orders') },
-        { label: 'Construir', run: () => this.showPage('build') },
-        { label: 'Zonas', run: () => this.showPage('zones') },
-        { label: 'Colônia', run: () => this.openColony() },
-        { label: 'Militares', run: () => this.showPage('military') },
-        { label: 'Missão', run: () => this.openMission() },
+        { label: 'Pedidos', icon: '📋', run: () => this.showPage('orders') },
+        { label: 'Construir', icon: '🔨', run: () => this.showPage('build') },
+        { label: 'Zonas', icon: '🗺️', run: () => this.showPage('zones') },
+        { label: 'Colônia', icon: '🏠', run: () => this.openColony() },
+        { label: 'Militares', icon: '⚔️', run: () => this.showPage('military') },
+        { label: 'Missão', icon: '🎯', run: () => this.openMission() },
       ],
       orders: [
         back,
-        this.tool('Cortar', { kind: 'chop' }, 'árvores'),
-        this.tool('Minerar', { kind: 'mine' }, 'pedra'),
-        this.tool('Cancelar', { kind: 'cancel' }),
+        this.tool('Cortar', '🪓', { kind: 'chop' }, 'árvores'),
+        this.tool('Minerar', '⛏️', { kind: 'mine' }, 'pedra'),
+        this.tool('Cancelar', '❌', { kind: 'cancel' }, 'ordens e obras'),
       ],
       build: [
         back,
         ...[1, 2, 3].map((k) =>
           this.tool(
             STRUCTS[k].name,
+            ['', '🧱', '🛏️', '🔥'][k],
             { kind: 'build', struct: k },
             Object.entries(STRUCTS[k].cost)
               .map(([t, n]) => `${n} ${ITEM_INFO[t as keyof typeof ITEM_INFO].name.toLowerCase()}`)
@@ -106,23 +116,25 @@ export class Hud {
       ],
       zones: [
         back,
-        this.tool('Estoque', { kind: 'zone', what: 'stock', crop: 0 }),
+        this.tool('Estoque', '📦', { kind: 'zone', what: 'stock', crop: 0 }),
         {
           label: 'Fazenda',
+          icon: '🌾',
           run: () => this.openCropPicker(),
           active: () => ui.tool?.kind === 'zone' && ui.tool.what === 'farm',
         },
-        this.tool('Apagar', { kind: 'zone', what: 'erase', crop: 0 }),
+        this.tool('Apagar', '🧽', { kind: 'zone', what: 'erase', crop: 0 }),
       ],
       military: [
         back,
         {
           label: () => (g.squad.drafted ? 'Dispensar' : 'Convocar'),
+          icon: '📯',
           run: () => g.setDrafted(!g.squad.drafted),
           active: () => g.squad.drafted,
         },
-        this.tool('Ponto', { kind: 'rally' }, 'tocar no mapa'),
-        { label: 'Esquadrão', run: () => this.openSquad() },
+        this.tool('Ponto', '🚩', { kind: 'rally' }, 'tocar no mapa'),
+        { label: 'Esquadrão', icon: '🛡️', run: () => this.openSquad() },
       ],
     };
   }
@@ -145,7 +157,8 @@ export class Hud {
   private updateMenu(): void {
     for (const { el, item } of this.items) {
       const label = typeof item.label === 'function' ? item.label() : item.label;
-      const html = item.hint ? `${label}<small>${item.hint}</small>` : label;
+      const icon = item.icon ? `<span class="ic">${item.icon}</span>` : '';
+      const html = `${icon}${label}${item.hint ? `<small>${item.hint}</small>` : ''}`;
       if (el.innerHTML !== html) el.innerHTML = html;
       el.classList.toggle('active', !!item.active?.());
     }
@@ -170,16 +183,60 @@ export class Hud {
   // ------------------------------------------------------------ toques no mapa
 
   tap(tx: number, ty: number): void {
-    let best: Colonist | null = null;
-    let bestD = 3;
-    for (const c of this.game.colonists) {
-      const d = Math.abs(c.x - tx) + Math.abs(c.y - ty);
-      if (d < bestD) {
-        bestD = d;
-        best = c;
-      }
+    const sel = inspectAt(this.game, tx, ty);
+    ui.sel = sel;
+    this.hooks.ping(tx, ty, sel?.type === 'enemy' ? '#ff5a5a' : '#ffffff');
+  }
+
+  private cardAction(act: string): void {
+    const g = this.game;
+    const sel = ui.sel;
+    if (!sel) return;
+    const idx = sel.type === 'tile' ? sel.idx : -1;
+    const w = g.world;
+    switch (act) {
+      case 'cancelBp':
+        g.cancelBlueprint(idx);
+        this.toast('Construção cancelada. Materiais devolvidos.');
+        break;
+      case 'demolish':
+        g.demolish(idx);
+        this.toast('Estrutura demolida. Materiais devolvidos.');
+        break;
+      case 'cancelDes':
+        g.cancelDesignation(idx);
+        this.toast('Ordem cancelada');
+        break;
+      case 'markChop':
+        g.designate('chop', { x0: idx % w.width, y0: Math.floor(idx / w.width), x1: idx % w.width, y1: Math.floor(idx / w.width) });
+        this.toast('Marcada para cortar');
+        break;
+      case 'markMine':
+        g.designate('mine', { x0: idx % w.width, y0: Math.floor(idx / w.width), x1: idx % w.width, y1: Math.floor(idx / w.width) });
+        this.toast('Marcada para minerar');
+        break;
+      case 'eraseZone':
+        g.paintZone('erase', 0, { x0: idx % w.width, y0: Math.floor(idx / w.width), x1: idx % w.width, y1: Math.floor(idx / w.width) });
+        this.toast('Zona apagada');
+        break;
+      case 'cancelTask':
+        if (sel.type === 'colonist') {
+          g.cancelColonistTask(sel.id);
+          this.toast('Tarefa cancelada');
+        }
+        break;
+      case 'toggleSquad':
+        if (sel.type === 'colonist') g.toggleSquadMember(sel.id);
+        break;
+      case 'focus':
+        if (sel.type === 'colonist') {
+          const c = g.colonists.find((k) => k.id === sel.id);
+          if (c) this.camera.centerOn(c.x, c.y, this.view().w, this.view().h);
+        }
+        break;
     }
-    ui.selected = best ? best.id : null;
+    this.cardHtml = '';
+    this.updateCard();
   }
 
   // ------------------------------------------------------------ modais
@@ -231,7 +288,7 @@ export class Hud {
       focus: (d) => {
         const c = this.game.colonists.find((k) => k.id === Number(d.id));
         if (!c) return;
-        ui.selected = c.id;
+        ui.sel = { type: 'colonist', id: c.id };
         const v = this.view();
         this.camera.centerOn(c.x, c.y, v.w, v.h);
         this.closeModal();
@@ -385,7 +442,7 @@ export class Hud {
 
   update(now: number): void {
     const g = this.game;
-    $('date').textContent = formatDate(g.tick);
+    $('date').textContent = `${isNight(g.tick) ? '🌙' : '☀️'} ${formatClock(g.tick)}  ${formatDate(g.tick)}`;
     document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((b) =>
       b.classList.toggle('active', Number(b.dataset.speed) === g.speed),
     );
@@ -416,10 +473,19 @@ export class Hud {
 
   private updateCard(): void {
     const card = $('card');
-    const c = this.game.colonists.find((k) => k.id === ui.selected);
-    card.classList.toggle('show', !!c);
-    if (!c) return;
-    $('card-body').innerHTML = `<b>${c.name}</b> ${face(c.mood)} <small>${ROLE_NAME[c.role]} · ${taskLabel(c)}</small>
-      <div class="bars">${bar(c.hp, '#e44')}${bar(c.hunger, '#e8a030')}${bar(c.energy, '#5ac8fa')}</div>`;
+    const model: Card | null = ui.sel ? describe(this.game, ui.sel) : null;
+    if (ui.sel && !model) ui.sel = null;
+    card.classList.toggle('show', !!model);
+    if (!model) return;
+    const html = `<div class="ch"><span class="ci">${model.icon}</span><b>${model.title}</b></div>
+      ${(model.bars ?? []).map((b) => `<div class="bl"><span>${b.label}</span>${bar(b.value, b.color)}</div>`).join('')}
+      ${model.lines.map(([k, v]) => `<div class="cl"><span>${k}</span><b>${v}</b></div>`).join('')}`;
+    if (html !== this.cardHtml) {
+      this.cardHtml = html;
+      $('card-body').innerHTML = html;
+      $('card-actions').innerHTML = model.actions
+        .map((a) => `<button class="${a.danger ? 'danger' : ''}" data-card="${a.act}">${a.label}</button>`)
+        .join('');
+    }
   }
 }

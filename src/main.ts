@@ -7,6 +7,16 @@ import { Hud } from './ui/hud';
 import { attachInput } from './ui/input';
 import { applyTool, ui } from './ui/state';
 
+const FLASH: Record<string, string> = {
+  chop: '#ff6a6a',
+  mine: '#ffe060',
+  cancel: '#ffffff',
+  build: '#9ec8ff',
+  'zone-stock': '#ff9a3c',
+  'zone-farm': '#7dd87d',
+  'zone-erase': '#ffffff',
+};
+
 async function boot(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const debug = params.has('debug');
@@ -36,6 +46,7 @@ async function boot(): Promise<void> {
     camera,
     {
       save,
+      ping: (tx, ty, color) => renderer.effects.ping(tx, ty, color),
       newGame: () => {
         void clearSave().then(() => {
           location.href = location.pathname + '?new=1';
@@ -50,10 +61,16 @@ async function boot(): Promise<void> {
     onDrag: (r) => {
       ui.drag = r;
     },
-    onRect: (r) => hud.toast(applyTool(game, ui.tool!, r)),
+    onRect: (r) => {
+      const tool = ui.tool!;
+      hud.toast(applyTool(game, tool, r));
+      renderer.effects.flashRect(r, FLASH[tool.kind === 'zone' ? `zone-${tool.what}` : tool.kind] ?? '#ffffff');
+    },
     onTap: (tx, ty) => {
-      if (ui.tool?.kind === 'rally') hud.toast(applyTool(game, ui.tool, { x0: tx, y0: ty, x1: tx, y1: ty }));
-      else hud.tap(tx, ty);
+      if (ui.tool?.kind === 'rally') {
+        hud.toast(applyTool(game, ui.tool, { x0: tx, y0: ty, x1: tx, y1: ty }));
+        renderer.effects.ping(tx, ty, '#ff4fa8');
+      } else hud.tap(tx, ty);
     },
   });
   const first = game.colonists[0];
@@ -86,9 +103,9 @@ async function boot(): Promise<void> {
       if (acc >= 1) acc = 0;
     }
     renderer.overlay.rect = ui.drag;
-    renderer.overlay.selected = ui.selected;
+    renderer.overlay.sel = ui.sel;
     hud.update(now);
-    renderer.draw(acc);
+    renderer.draw(acc, dt);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

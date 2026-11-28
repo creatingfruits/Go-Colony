@@ -41,15 +41,46 @@ export const ROLE_NAME: Record<Role, string> = {
   hauler: 'Carregador',
 };
 
-export type WorkKind = 'harvest' | 'sow' | 'haul' | 'build' | 'chop' | 'mine' | 'smelt';
+export type WorkKind = 'harvest' | 'sow' | 'haul' | 'build' | 'supply' | 'chop' | 'mine' | 'smelt';
 
-/** Ordem em que cada profissão procura trabalho. */
+export type Skill = 'wood' | 'mine' | 'farm' | 'build' | 'carry';
+export const SKILLS: Skill[] = ['wood', 'mine', 'farm', 'build', 'carry'];
+export const SKILL_NAME: Record<Skill, string> = {
+  wood: 'Lenha',
+  mine: 'Mineração',
+  farm: 'Cultivo',
+  build: 'Construção',
+  carry: 'Transporte',
+};
+export const ROLE_SKILL: Record<Role, Skill> = {
+  farmer: 'farm',
+  woodcutter: 'wood',
+  miner: 'mine',
+  builder: 'build',
+  hauler: 'carry',
+};
+/** Habilidade treinada por cada tarefa. */
+export const TASK_SKILL: Partial<Record<string, Skill>> = {
+  chop: 'wood',
+  mine: 'mine',
+  sow: 'farm',
+  harvest: 'farm',
+  build: 'build',
+  smelt: 'build',
+  supply: 'carry',
+  haul: 'carry',
+};
+
+/**
+ * Ordem em que cada profissão procura trabalho. Quem não tem nada melhor para
+ * fazer cai em `supply` e ajuda as obras levando materiais.
+ */
 export const ROLE_PRIORITY: Record<Role, WorkKind[]> = {
-  farmer: ['harvest', 'sow', 'haul', 'build', 'chop', 'mine', 'smelt'],
-  woodcutter: ['chop', 'haul', 'build', 'harvest', 'sow', 'mine', 'smelt'],
-  miner: ['mine', 'haul', 'smelt', 'build', 'chop', 'harvest', 'sow'],
-  builder: ['build', 'smelt', 'haul', 'chop', 'mine', 'harvest', 'sow'],
-  hauler: ['haul', 'harvest', 'sow', 'build', 'chop', 'mine', 'smelt'],
+  farmer: ['harvest', 'sow', 'haul', 'build', 'chop', 'mine', 'smelt', 'supply'],
+  woodcutter: ['chop', 'haul', 'build', 'harvest', 'sow', 'mine', 'smelt', 'supply'],
+  miner: ['mine', 'haul', 'smelt', 'build', 'chop', 'harvest', 'sow', 'supply'],
+  builder: ['build', 'supply', 'smelt', 'haul', 'chop', 'mine', 'harvest', 'sow'],
+  hauler: ['supply', 'haul', 'harvest', 'sow', 'build', 'chop', 'mine', 'smelt'],
 };
 
 export const SEASONS = ['Primavera', 'Verão', 'Outono', 'Inverno'];

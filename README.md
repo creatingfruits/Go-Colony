@@ -17,20 +17,22 @@ Adicione `?debug=1` à URL para ver FPS e usar `window.__colony`; `?seed=123` mu
 
 ## O que o jogo tem
 
-- Mapa procedural com floresta, água, montanhas e minério.
-- Ordens de **cortar** e **minerar**, **zonas de estoque** e **fazendas** (cenoura, batata, trigo) com estações do ano.
-- Colonos autônomos com profissões, fome, sono, humor, vida e transporte de itens.
-- **Construção** (parede, cama, fornalha) e fundição de lingotes.
-- **Invasores**, esquadrão militar com ponto de encontro, novos colonos quando há camas.
-- **Missão** de campanha (entregar lingotes), estatísticas com gráficos e log de eventos.
+- Mapa procedural com floresta, água, montanhas e minério, transições de terreno, decoração, ciclo de **dia e noite** com iluminação e estações.
+- Ordens de **cortar** e **minerar**, **zonas de estoque** e **fazendas** (cenoura, batata, trigo).
+- **Construção real**: o colono busca o material, leva até a obra e só então constrói. Colonos sem tarefa ajudam levando materiais.
+- Cada alvo é reservado por um colono (ninguém trabalha duas vezes na mesma árvore/obra).
+- Colonos com profissão, **habilidades que evoluem**, fome, sono (dormem à noite), humor, conversas, fuga quando feridos e balões de emoção.
+- Feedback visual: árvores balançam, racham e caem; pedras racham e se despedaçam; partículas, textos flutuantes (+5 Madeira), barras de progresso e animações de ferramenta.
+- **Toque em qualquer coisa** (item, árvore, pedra, obra, estrutura, plantação, zona, colono, invasor) para ver propriedades e cancelar/demolir/redirecionar.
+- Invasores, esquadrão militar com ponto de encontro, novos colonos quando há camas, missão de campanha, estatísticas e log de eventos.
 - Salvamento automático em IndexedDB.
 
 ## Estrutura
 
 - `src/sim/`: simulação pura (mundo, pathfinding, colonos, tempo). Sem DOM.
-- `src/render/`: câmera e desenho no canvas.
+- `src/render/`: câmera, desenho no canvas e efeitos visuais (partículas, iluminação).
 - `src/art/`: paleta e sprites procedurais (arte original).
-- `src/ui/`: input touch e HUD.
+- `src/ui/`: input touch, HUD, inspeção de objetos e ferramentas.
 - `.claude/skills/`: guias do projeto para o Claude.
 
 ## Deploy

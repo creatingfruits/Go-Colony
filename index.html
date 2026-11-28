@@ -28,6 +28,7 @@
       #menu { position: fixed; top: 0; right: 0; bottom: 0; width: calc(90px + env(safe-area-inset-right)); padding: 8px calc(6px + env(safe-area-inset-right)) 8px 6px; display: flex; flex-direction: column; gap: 6px; background: rgba(28, 26, 31, 0.6); }
       #menu button { flex: 1; min-height: 44px; max-height: 84px; color: var(--hi); font-weight: bold; font-size: 13px; text-shadow: 0 1px 0 #000; }
       #menu button.back { color: #fff; font-size: 22px; }
+      #menu .ic { display: block; font-size: 20px; line-height: 1.1; }
       #menu button.active { background: #7a7a1a; border-color: var(--hi); }
 
       #bl { position: fixed; left: calc(8px + env(safe-area-inset-left)); bottom: calc(8px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
@@ -39,11 +40,17 @@
       #banner.show { display: flex; }
       #banner button { width: 36px; height: 36px; }
 
-      #card { position: fixed; bottom: calc(8px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: none; width: 280px; padding: 8px 36px 8px 10px; background: var(--panel); border-radius: 8px; }
+      #card { position: fixed; left: calc(8px + env(safe-area-inset-left)); bottom: calc(66px + env(safe-area-inset-bottom)); display: none; width: min(320px, 42vw); max-height: calc(100vh - 150px); overflow: auto; padding: 10px 40px 10px 12px; background: var(--panel); border: 2px solid rgba(255, 255, 255, 0.12); border-radius: 10px; font-size: 13px; z-index: 10; }
       #card.show { display: block; }
-      #card-x { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0; }
-      #card small { display: block; opacity: 0.8; }
-      .bars { margin-top: 4px; }
+      #card-x { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; padding: 0; }
+      .ch { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 6px; }
+      .ci { font-size: 22px; }
+      .cl { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+      .cl span { opacity: 0.7; } .cl b { text-align: right; font-weight: 600; }
+      .bl { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 6px; font-size: 11px; opacity: 0.95; }
+      #card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+      #card-actions button { padding: 7px 10px; font-size: 12px; }
+      #card-actions button.danger, .danger { background: #8a2a2a; }
       .bar { height: 6px; margin-top: 3px; background: #111; border-radius: 3px; overflow: hidden; }
       .bar div { height: 100%; }
 
@@ -87,11 +94,11 @@
       <button data-speed="2" aria-label="Velocidade 2x">⏩</button>
       <button data-speed="3" aria-label="Velocidade 3x">⏭</button>
     </div>
-    <div id="hud-top"><div id="date">01/920</div><div id="season"></div><div id="mission"></div></div>
+    <div id="hud-top"><div id="date"></div><div id="season"></div><div id="mission"></div></div>
     <div id="banner"><span id="banner-text"></span><button id="banner-x" aria-label="Cancelar ferramenta">✕</button></div>
     <nav id="menu"></nav>
     <div id="bl"><button id="btn-events" aria-label="Eventos">✉</button><button id="btn-game" aria-label="Menu do jogo">☰</button></div>
-    <div id="card"><button id="card-x" aria-label="Fechar">✕</button><div id="card-body"></div></div>
+    <div id="card"><button id="card-x" aria-label="Fechar">✕</button><div id="card-body"></div><div id="card-actions"></div></div>
     <div id="toast"></div>
     <div id="modal"><div class="panel"><button class="close" data-act="close" aria-label="Fechar">✕</button><div id="modal-body"></div></div></div>
     <script type="module" src="/src/main.ts"></script>

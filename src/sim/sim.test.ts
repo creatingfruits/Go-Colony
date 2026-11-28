@@ -131,24 +131,163 @@ describe('game', () => {
     expect(maxCarrot).toBeGreaterThan(0);
   });
 
-  it('constrói projetos gastando materiais', () => {
+  it('constrói só depois que os materiais são levados até a obra', () => {
     const g = new Game(920);
     const { cx, cy } = center(g);
     const stone = g.countItem('stone');
     const r = g.placeBlueprint(1, { x0: cx - 2, y0: cy + 3, x1: cx + 1, y1: cy + 3 });
     expect(r.placed).toBe(4);
-    expect(g.countItem('stone')).toBe(stone - 4);
+    // Nada é gasto na hora: os colonos precisam carregar a pedra.
+    expect(g.countItem('stone')).toBe(stone);
+    run(g, 40);
+    for (const bp of g.blueprints.values()) expect(bp.work).toBe(bp.total);
     run(g, 3000);
     expect(g.world.structure[g.world.index(cx - 2, cy + 3)]).toBe(1);
     expect(g.blueprints.size).toBe(0);
+    expect(g.countItem('stone')).toBe(stone - 4);
   });
 
-  it('não constrói sem materiais', () => {
+  it('colonos sem tarefa ajudam levando materiais para a obra', () => {
     const g = new Game(920);
     const { cx, cy } = center(g);
-    const r = g.placeBlueprint(3, { x0: cx, y0: cy + 3, x1: cx + 9, y1: cy + 3 });
-    expect(r.lacking).toBe(true);
-    expect(r.placed).toBe(2);
+    g.placeBlueprint(2, { x0: cx, y0: cy + 4, x1: cx + 1, y1: cy + 4 });
+    const helpers = new Set<number>();
+    for (let i = 0; i < 1500; i++) {
+      g.step();
+      for (const c of g.colonists) if (c.task?.kind === 'supply') helpers.add(c.id);
+    }
+    // Mais de um colono (além do construtor) contribuiu com o transporte.
+    expect(helpers.size).toBeGreaterThanOrEqual(2);
+    expect(g.world.structure[g.world.index(cx, cy + 4)]).toBe(2);
+    expect(g.world.structure[g.world.index(cx + 1, cy + 4)]).toBe(2);
+  });
+
+  it('cancelar uma obra devolve os materiais já entregues', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const wood = g.countItem('wood');
+    g.placeBlueprint(2, { x0: cx, y0: cy + 4, x1: cx, y1: cy + 4 });
+    let delivered = false;
+    for (let i = 0; i < 600 && !delivered; i++) {
+      g.step();
+      const bp = g.blueprints.get(g.world.index(cx, cy + 4));
+      delivered = !!bp && (bp.have.wood ?? 0) > 0;
+    }
+    expect(delivered).toBe(true);
+    g.cancelBlueprint(g.world.index(cx, cy + 4));
+    run(g, 200);
+    expect(g.blueprints.size).toBe(0);
+    expect(g.countItem('wood')).toBe(wood);
+  });
+
+  it('demolir uma estrutura devolve o custo', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    g.placeBlueprint(1, { x0: cx, y0: cy + 4, x1: cx, y1: cy + 4 });
+    run(g, 2500);
+    const i = g.world.index(cx, cy + 4);
+    expect(g.world.structure[i]).toBe(1);
+    const stone = g.countItem('stone');
+    expect(g.demolish(i)).toBe(true);
+    expect(g.world.structure[i]).toBe(0);
+    expect(g.countItem('stone')).toBe(stone + 1);
+  });
+
+  it('nunca dois colonos miram a mesma árvore ou obra ao mesmo tempo', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    // Mais colonos para forçar disputas.
+    g.paintZone('stock', 0, { x0: cx - 4, y0: cy - 8, x1: cx + 4, y1: cy - 6 });
+    g.designate('chop', { x0: cx - 30, y0: cy - 30, x1: cx + 30, y1: cy + 30 });
+    g.placeBlueprint(1, { x0: cx - 3, y0: cy + 5, x1: cx + 3, y1: cy + 5 });
+    for (let i = 0; i < 3000; i++) {
+      g.step();
+      const seen = new Map<string, number>();
+      for (const c of g.colonists) {
+        const t = c.task;
+        if (!t || !['chop', 'mine', 'build', 'sow', 'harvest', 'smelt'].includes(t.kind)) continue;
+        const key = `${t.kind}:${w.index(t.tx, t.ty)}`;
+        expect(seen.has(key), `${key} duplicado no tick ${g.tick}`).toBe(false);
+        seen.set(key, c.id);
+      }
+    }
+  });
+
+  it('colonos ganham experiência e sobem de nível', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const total = () => g.colonists.reduce((s, c) => s + c.skills.build + c.skills.carry, 0);
+    const before = total();
+    g.placeBlueprint(1, { x0: cx - 3, y0: cy + 5, x1: cx + 3, y1: cy + 5 });
+    run(g, 4000);
+    expect(total()).toBeGreaterThan(before + 50);
+  });
+
+  it('colonos ociosos conversam e ficam mais felizes', () => {
+    const g = new Game(920);
+    let chatted = false;
+    run(g, 6000, () => {
+      if (g.colonists.some((c) => c.task?.kind === 'chat')) chatted = true;
+    });
+    expect(chatted).toBe(true);
+    expect(g.colonists.some((c) => c.lastChat > 0)).toBe(true);
+  });
+
+  it('colonos feridos fogem em vez de lutar', () => {
+    const g = new Game(920);
+    const c = g.colonists[0];
+    c.hp = 30;
+    g.spawnEnemy(c.x + 4, c.y);
+    let fled = false;
+    for (let i = 0; i < 60; i++) {
+      g.step();
+      if (c.task?.kind === 'flee') fled = true;
+    }
+    expect(fled).toBe(true);
+  });
+
+  it('colonos dormem à noite', () => {
+    const g = new Game(920);
+    for (const c of g.colonists) c.energy = 70;
+    let slept = false;
+    run(g, 700, () => {
+      if (g.colonists.some((c) => c.sleeping)) slept = true;
+    });
+    expect(slept).toBe(true);
+  });
+
+  it('emite efeitos visuais ao cortar e a árvore racha aos poucos', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    let tree = -1;
+    for (let r = 7; r < 25 && tree < 0; r++) {
+      for (let dy = -r; dy <= r && tree < 0; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const x = cx + dx;
+          const y = cy + dy;
+          if (!w.inBounds(x, y) || !w.trees[w.index(x, y)]) continue;
+          if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oy]) => findPath(w, cx, cy, x + ox, y + oy) !== null)) {
+            tree = w.index(x, y);
+            break;
+          }
+        }
+      }
+    }
+    g.designate('chop', { x0: tree % w.width, y0: Math.floor(tree / w.width), x1: tree % w.width, y1: Math.floor(tree / w.width) });
+    const kinds = new Set<string>();
+    let maxProgress = 0;
+    for (let i = 0; i < 2500 && w.trees[tree]; i++) {
+      g.step();
+      for (const e of g.fx) kinds.add(e.k);
+      g.fx.length = 0;
+      maxProgress = Math.max(maxProgress, g.workDone.get(tree) ?? 0);
+    }
+    expect(maxProgress).toBeGreaterThan(10);
+    expect(kinds.has('hit')).toBe(true);
+    expect(kinds.has('break')).toBe(true);
+    expect(kinds.has('gain')).toBe(true);
   });
 
   it('colonos com fome comem', () => {
