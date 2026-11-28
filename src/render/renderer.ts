@@ -4,16 +4,18 @@ import {
   cropSprite,
   crackSprite,
   enemySprite,
+  floorSprite,
   flashSprite,
+  handSprite,
   itemSprite,
   structSprite,
   Terrain,
   TILE,
-  toolSprite,
   treeSprite,
-  type ToolName,
+  type Look,
 } from '../art/sprites';
-import { CROPS, type ItemType } from '../data/defs';
+import { CROPS, ITEMS, STRUCTS, type ItemType } from '../data/defs';
+import { ENEMY_TYPES } from '../sim/combat';
 import {
   CHOP_WORK,
   MINE_WORK,
@@ -37,13 +39,15 @@ export interface Overlay {
   showFps: boolean;
 }
 
-const TOOL_FOR: Partial<Record<TaskKind, ToolName>> = {
-  chop: 'axe',
-  mine: 'pickaxe',
-  build: 'hammer',
-  smelt: 'hammer',
-  sow: 'hoe',
-  harvest: 'hoe',
+/** Ferramenta na mão enquanto trabalha: slot do equipamento e ícone padrão sem ferramenta. */
+const HAND_FOR: Partial<Record<TaskKind, { slot: 'axe' | 'pickaxe' | 'hammer' | 'hoe' | 'rod' | null; icon: string }>> = {
+  chop: { slot: 'axe', icon: 'axe' },
+  mine: { slot: 'pickaxe', icon: 'pickaxe' },
+  build: { slot: 'hammer', icon: 'hammer' },
+  sow: { slot: 'hoe', icon: 'hoe' },
+  harvest: { slot: 'hoe', icon: 'hoe' },
+  fish: { slot: 'rod', icon: 'rod' },
+  craft: { slot: null, icon: 'hammer' },
 };
 
 const hash = (x: number, y: number): number => {
@@ -158,10 +162,13 @@ export class Renderer {
         } else if (tile === 2 && world.ore[i]) {
           const a = Math.sin(T * 3 + hash(x, y) * 6.28);
           if (a > 0.7) {
-            ctx.fillStyle = `rgba(255,230,160,${(a - 0.7) * 3})`;
+            ctx.fillStyle = world.ore[i] === 2 ? `rgba(200,200,220,${(a - 0.7) * 2})` : `rgba(255,230,160,${(a - 0.7) * 3})`;
             ctx.fillRect(wx + 3 + Math.floor(hash(x, y) * 9), wy + 3 + Math.floor(hash(y, x) * 9), 1, 1);
           }
         }
+
+        const fl = world.floor[i];
+        if (fl) ctx.drawImage(floorSprite(fl), wx, wy);
 
         const z = world.zone[i];
         if (z) {
@@ -193,13 +200,21 @@ export class Renderer {
 
         const s = world.structure[i];
         if (s) {
+          const def = STRUCTS[s];
           ctx.drawImage(structSprite(s), wx, wy);
-          if (s === 3) {
-            lights.push([wx + 8, wy + 8, 6 * TILE * (1 + 0.07 * Math.sin(T * 9 + i)), 0.9]);
-            const f = 0.5 + 0.5 * Math.sin(T * 11 + i);
-            ctx.fillStyle = `rgba(255,${180 + f * 60},60,${0.5 + f * 0.4})`;
-            ctx.fillRect(wx + 6, wy + 9, 4, 3);
-            if (Math.random() < 0.05) this.effects.consume([{ k: 'hit', x: x + 0.5, y: y + 0.4, mat: 'smelt' }]);
+          const hp = game.structHp.get(i);
+          if (hp !== undefined && hp < def.hp * 0.7) {
+            ctx.drawImage(crackSprite(hp < def.hp * 0.35 ? 3 : 2), wx, wy);
+          }
+          if (def.light) {
+            const flick = 1 + 0.08 * Math.sin(T * 9 + i);
+            lights.push([wx + 8, wy + 8, def.light * TILE * flick, def.station ? 0.9 : 0.8]);
+            if (def.warm || def.key === 'torch' || def.key === 'furnace' || def.key === 'smithy') {
+              const f = 0.5 + 0.5 * Math.sin(T * 11 + i);
+              ctx.fillStyle = `rgba(255,${180 + f * 60},60,${0.45 + f * 0.4})`;
+              ctx.fillRect(wx + (def.key === 'torch' ? 7 : 6), wy + (def.key === 'torch' ? 3 : 9), def.key === 'torch' ? 2 : 4, def.key === 'torch' ? 2 : 3);
+              if (Math.random() < 0.04) this.effects.consume([{ k: 'hit', x: x + 0.5, y: y + 0.4, mat: 'smelt' }]);
+            }
           }
         }
 
@@ -219,7 +234,7 @@ export class Renderer {
         const d = world.designation[i];
         if (d) {
           const pulse = 0.55 + 0.45 * Math.sin(T * 5 + x + y);
-          ctx.strokeStyle = d === 1 ? `rgba(255,90,90,${pulse})` : `rgba(255,224,96,${pulse})`;
+          ctx.strokeStyle = d === 1 ? `rgba(255,90,90,${pulse})` : d === 3 ? `rgba(110,190,255,${pulse})` : `rgba(255,224,96,${pulse})`;
           ctx.lineWidth = lw * 1.6;
           const L = 4;
           ctx.beginPath();
@@ -235,6 +250,7 @@ export class Renderer {
           }
           ctx.stroke();
           const total = d === 1 ? CHOP_WORK : MINE_WORK;
+          if (d === 3) continue;
           const done = game.workDone.get(i) ?? 0;
           if (done > 0) {
             const f = Math.min(1, done / total);
@@ -283,14 +299,17 @@ export class Renderer {
       }
       for (const e of game.enemies) {
         if (e.y !== y) continue;
-        const t = e.t < 1 && game.speed > 0 ? Math.min(1, e.t + alpha / (MOVE_TICKS + 1)) : e.t;
+        const t = e.t < 1 && game.speed > 0 ? Math.min(1, e.t + alpha / ENEMY_TYPES[e.kind].move) : e.t;
         const ex = (e.fx + (e.x - e.fx) * t) * TILE;
         const ey = (e.fy + (e.y - e.fy) * t) * TILE;
         const frame = e.t < 1 ? ((e.x + e.y) & 1 ? (t < 0.5 ? 1 : 2) : t < 0.5 ? 2 : 1) : 0;
-        let spr = enemySprite(frame);
+        let spr = enemySprite(e.kind, frame);
         if (game.tick - e.flash < 6) spr = flashSprite(spr);
-        this.drawBody(spr, ex, ey - (e.t < 1 ? Math.abs(Math.sin(t * Math.PI)) : 0), e.facing, false);
-        hpBars.push([ex, ey, e.hp / 25]);
+        this.drawBody(spr, ex, ey - (e.t < 1 ? Math.abs(Math.sin(t * Math.PI)) : 0), e.facing, false, e.kind === 'brute' ? 1.18 : 1);
+        hpBars.push([ex, ey, e.hp / e.maxHp]);
+        if (e.kind === 'archer' && e.cd > 0) {
+          ctx.drawImage(handSprite('bow', PAL.woodLight), ex + (e.facing > 0 ? 9 : -2), ey + 4);
+        }
         if (this.overlay.sel?.type === 'enemy' && this.overlay.sel.id === e.id) this.ring(ex + 8, ey + 14, '#ff5a5a', T);
       }
       for (const c of game.colonists) {
@@ -425,7 +444,8 @@ export class Renderer {
     const { ctx } = this;
     const wx = x * TILE;
     const wy = y * TILE;
-    const spr = structSprite(bp.kind);
+    const isFloor = bp.kind >= 100;
+    const spr = isFloor ? floorSprite(bp.kind - 100) : structSprite(bp.kind);
     const types = Object.keys(bp.need) as ItemType[];
     const ready = types.every((t) => (bp.have[t] ?? 0) >= (bp.need[t] ?? 0));
     const needTotal = types.reduce((s, t) => s + (bp.need[t] ?? 0), 0);
@@ -461,7 +481,7 @@ export class Renderer {
   }
 
   /** Corpo (colonista ou invasor) com sombra, espelhado conforme a direção. */
-  private drawBody(spr: HTMLCanvasElement, px: number, py: number, facing: 1 | -1, lying: boolean): void {
+  private drawBody(spr: HTMLCanvasElement, px: number, py: number, facing: 1 | -1, lying: boolean, scale = 1): void {
     const { ctx } = this;
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     ctx.beginPath();
@@ -473,9 +493,10 @@ export class Renderer {
       ctx.rotate(-Math.PI / 2);
       ctx.drawImage(spr, -8, -14);
     } else {
-      ctx.translate(px + 8, py);
+      ctx.translate(px + 8, py + 16);
       if (facing < 0) ctx.scale(-1, 1);
-      ctx.drawImage(spr, -8, 0);
+      ctx.scale(scale, scale);
+      ctx.drawImage(spr, -8, -16);
     }
     ctx.restore();
   }
@@ -492,30 +513,41 @@ export class Renderer {
     lights: Array<[number, number, number, number]>,
   ): void {
     const { ctx, game } = this;
-    const t = c.t < 1 && game.speed > 0 ? Math.min(1, c.t + alpha / MOVE_TICKS) : c.t;
+    const t = c.t < 1 && game.speed > 0 ? Math.min(1, c.t + (alpha * c.stepSpeed) / MOVE_TICKS) : c.t;
     const px = (c.fx + (c.x - c.fx) * t) * TILE;
     let py = (c.fy + (c.y - c.fy) * t) * TILE;
     const moving = c.t < 1;
     const task = c.task;
-    const working = !!task && task.stage === 'work' && !!TOOL_FOR[task.kind];
+    const handDef = task && task.stage === 'work' ? HAND_FOR[task.kind] : undefined;
+    const working = !!handDef;
     if (moving) py -= Math.abs(Math.sin(t * Math.PI)) * 1.2;
     else if (working) py += Math.sin(T * 14 + c.id) * 0.35;
     const frame = moving ? ((c.x + c.y) & 1 ? (t < 0.5 ? 1 : 2) : t < 0.5 ? 2 : 1) : 0;
-    let spr = colonistSprite(c.hair, c.cloth, frame);
+    let spr = colonistSprite(this.lookOf(c), frame);
     if (game.tick - c.flash < 6) spr = flashSprite(spr);
 
     this.drawBody(spr, px, py, c.facing, c.sleeping);
 
-    // Ferramenta balançando durante o trabalho (ou espada em combate).
-    const tool: ToolName | undefined = c.fighting && !moving ? 'sword' : working ? TOOL_FOR[task!.kind] : undefined;
-    if (tool && !c.sleeping) {
+    // Ferramenta ou arma na mão: balança durante o trabalho e o combate.
+    let handIcon: string | null = null;
+    let handColor: string = PAL.stoneLight;
+    if (c.fighting && !moving) {
+      const wp = c.equip.weapon;
+      handIcon = wp ? ITEMS[wp.type].icon : 'club';
+      handColor = wp ? (ITEMS[wp.type].color ?? PAL.stoneLight) : PAL.skin;
+    } else if (handDef) {
+      const g = handDef.slot ? c.equip[handDef.slot] : undefined;
+      handIcon = g ? ITEMS[g.type].icon : handDef.icon;
+      handColor = g ? (ITEMS[g.type].color ?? PAL.stoneLight) : PAL.woodLight;
+    }
+    if (handIcon && !c.sleeping) {
       const swing = Math.sin(T * 12 + c.id * 1.3);
       ctx.save();
       ctx.translate(px + 8, py);
       if (c.facing < 0) ctx.scale(-1, 1);
       ctx.translate(6, 9);
-      ctx.rotate(0.35 + swing * 0.9);
-      ctx.drawImage(toolSprite(tool), -4, -7);
+      ctx.rotate(0.35 + swing * (handIcon === 'bow' || handIcon === 'rod' ? 0.25 : 0.9));
+      ctx.drawImage(handSprite(handIcon, handColor), -4, -7);
       ctx.restore();
     }
 
@@ -526,6 +558,19 @@ export class Renderer {
     if (c.bubble && c.bubble.until > game.tick) bubbles.push([c.bubble.text, px + TILE / 2, py]);
     if (this.overlay.sel?.type === 'colonist' && this.overlay.sel.id === c.id) this.ring(px + 8, py + 14, '#7dff9a', T);
     lights.push([px + 8, py + 8, 2.6 * TILE, 0.5]);
+  }
+
+  /** Aparência: armadura, elmo, escudo e roupa aparecem no sprite. */
+  private lookOf(c: Colonist): Look {
+    const look: Look = { hair: c.hair, cloth: c.cloth };
+    const body = c.equip.body;
+    const cl = c.equip.clothes;
+    if (body) look.torso = ITEMS[body.type].color;
+    else if (cl) look.torso = cl.type === 'tunic' ? undefined : ITEMS[cl.type].color;
+    else look.bare = true;
+    if (c.equip.head) look.helmet = ITEMS[c.equip.head.type].color;
+    if (c.equip.shield) look.shield = ITEMS[c.equip.shield.type].color;
+    return look;
   }
 
   private drawSelection(T: number, lw: number): void {

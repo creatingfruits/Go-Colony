@@ -1,0 +1,26 @@
+import type { ItemType } from './items';
+
+/** Culturas: o índice é o valor guardado nos arrays do mundo (0 = nenhuma). Tempos em ticks. */
+export interface CropDef {
+  item: ItemType;
+  name: string;
+  grow: number;
+  yield: number;
+  /** Cor da planta madura. */
+  color: string;
+  shape: 'root' | 'stalk' | 'bush' | 'round' | 'puff' | 'flower';
+}
+
+export const CROPS: Record<number, CropDef> = {
+  1: { item: 'carrot', name: 'Cenoura', grow: 3600, yield: 3, color: '#e8802a', shape: 'root' },
+  2: { item: 'potato', name: 'Batata', grow: 4800, yield: 4, color: '#a8793a', shape: 'root' },
+  3: { item: 'wheat', name: 'Trigo', grow: 6000, yield: 4, color: '#d8b84a', shape: 'stalk' },
+  4: { item: 'corn', name: 'Milho', grow: 7200, yield: 3, color: '#f0d24a', shape: 'stalk' },
+  5: { item: 'tomato', name: 'Tomate', grow: 5400, yield: 3, color: '#d8402e', shape: 'bush' },
+  6: { item: 'pumpkin', name: 'Abóbora', grow: 9000, yield: 2, color: '#e8902a', shape: 'round' },
+  7: { item: 'coffee_bean', name: 'Café', grow: 8400, yield: 3, color: '#a8302e', shape: 'bush' },
+  8: { item: 'cotton', name: 'Algodão', grow: 7200, yield: 3, color: '#f4f1e6', shape: 'puff' },
+  9: { item: 'flax', name: 'Linho', grow: 4200, yield: 3, color: '#6a8ee8', shape: 'flower' },
+  10: { item: 'herb', name: 'Erva medicinal', grow: 3000, yield: 2, color: '#7ad88a', shape: 'flower' },
+};
+export const CROP_IDS = Object.keys(CROPS).map(Number);

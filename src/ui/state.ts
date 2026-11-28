@@ -1,11 +1,11 @@
-import { CROPS, STRUCTS } from '../data/defs';
+import { CROPS, buildable } from '../data/defs';
 import type { Selection } from '../render/renderer';
 import { isPlantingSeason, type Game, type Rect } from '../sim/game';
 
 export type { Selection };
 
 export type Tool =
-  | { kind: 'chop' | 'mine' | 'cancel' | 'rally' }
+  | { kind: 'chop' | 'mine' | 'fish' | 'cancel' | 'rally' }
   | { kind: 'zone'; what: 'stock' | 'farm' | 'erase'; crop: number }
   | { kind: 'build'; struct: number };
 
@@ -14,6 +14,8 @@ export const ui = {
   tool: null as Tool | null,
   drag: null as Rect | null,
   sel: null as Selection | null,
+  /** Colono que receberá a próxima ordem tocada no mapa. */
+  commandFor: null as number | null,
 };
 
 export function sameTool(a: Tool | null, b: Tool): boolean {
@@ -29,12 +31,14 @@ export function toolLabel(t: Tool): string {
       return 'Cortar árvores';
     case 'mine':
       return 'Minerar pedra';
+    case 'fish':
+      return 'Pescar na água';
     case 'cancel':
       return 'Cancelar ordens e projetos';
     case 'rally':
       return 'Marcar ponto do esquadrão';
     case 'build':
-      return `Construir: ${STRUCTS[t.struct].name}`;
+      return `Construir: ${buildable(t.struct).name}`;
     case 'zone':
       if (t.what === 'stock') return 'Zona de estoque';
       if (t.what === 'farm') return `Fazenda: ${CROPS[t.crop].name}`;
@@ -52,6 +56,10 @@ export function applyTool(game: Game, tool: Tool, rect: Rect): string {
     case 'mine': {
       const n = game.designate('mine', rect);
       return n ? `${n} bloco(s) de pedra marcado(s)` : 'Nenhuma pedra na área';
+    }
+    case 'fish': {
+      const n = game.designate('fish', rect);
+      return n ? `${n} ponto(s) de pesca marcado(s)` : 'Marque água com margem acessível';
     }
     case 'cancel': {
       const n = game.designate('cancel', rect);

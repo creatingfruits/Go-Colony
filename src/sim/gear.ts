@@ -1,0 +1,126 @@
+import { ITEMS, isGear, type GearSlot, type ItemType } from '../data/items';
+import { manhattan } from './common';
+import type { Game } from './game';
+import type { Colonist, Gear } from './types';
+
+export const TOOL_SLOTS: GearSlot[] = ['axe', 'pickaxe', 'hoe', 'hammer', 'rod'];
+export const ALL_SLOTS: GearSlot[] = [...TOOL_SLOTS, 'weapon', 'body', 'head', 'shield', 'clothes'];
+export const SLOT_NAME: Record<GearSlot, string> = {
+  axe: 'Machado',
+  pickaxe: 'Picareta',
+  hoe: 'Enxada',
+  hammer: 'Martelo',
+  rod: 'Vara',
+  weapon: 'Arma',
+  body: 'Armadura',
+  head: 'Cabeça',
+  shield: 'Escudo',
+  clothes: 'Roupa',
+};
+
+export const slotOf = (type: ItemType): GearSlot | undefined => ITEMS[type]?.slot;
+
+/** Quanto melhor, maior o valor. Usado para decidir se vale trocar o equipamento. */
+export function gearScore(type: ItemType): number {
+  const d = ITEMS[type];
+  if (!d) return 0;
+  if (d.cat === 'tool') return (d.power ?? 1) * 100;
+  if (d.cat === 'weapon') return (d.dmg ?? 0) * 10 * (d.range && d.range > 1 ? 1.15 : 1) + (d.dur ?? 0) / 50;
+  if (d.cat === 'armor') return (d.def ?? 0) * 3;
+  return (d.warm ?? 0) + (d.beauty ?? 0) * 3;
+}
+
+/** Multiplicador de velocidade da ferramenta do tipo (sem ferramenta = 1, pesca sem vara = 0.5). */
+export function toolPower(c: Colonist, slot: GearSlot | undefined): number {
+  if (!slot) return 1;
+  const g = c.equip[slot];
+  if (g) return ITEMS[g.type].power ?? 1;
+  return slot === 'rod' ? 0.5 : 1;
+}
+
+/** Desgasta o equipamento; quando chega a zero ele quebra. */
+export function wear(g: Game, c: Colonist, slot: GearSlot, amount = 1): void {
+  const gear = c.equip[slot];
+  if (!gear) return;
+  gear.dur -= amount;
+  if (gear.dur <= 0) {
+    delete c.equip[slot];
+    g.say(c, '💔', 50);
+    g.emit({ k: 'gain', x: c.x + 0.5, y: c.y - 0.5, text: `${ITEMS[gear.type].name} quebrou!`, color: '#ff9a9a' });
+    g.log(`${c.name} quebrou: ${ITEMS[gear.type].name}.`, 'bad');
+  }
+}
+
+export interface WeaponStats {
+  type: ItemType | null;
+  dmg: number;
+  cd: number;
+  range: number;
+  needsAmmo: boolean;
+}
+
+export function weaponOf(c: Colonist): WeaponStats {
+  const w = c.equip.weapon;
+  if (!w) return { type: null, dmg: 3, cd: 8, range: 1, needsAmmo: false };
+  const d = ITEMS[w.type];
+  return { type: w.type, dmg: d.dmg ?? 3, cd: d.cd ?? 8, range: d.range ?? 1, needsAmmo: !!d.ammo };
+}
+
+/** Redução total de dano (0..0.8). */
+export function armorReduction(c: Colonist): number {
+  let def = 0;
+  for (const s of ['body', 'head', 'shield'] as GearSlot[]) {
+    const gr = c.equip[s];
+    if (gr) def += ITEMS[gr.type].def ?? 0;
+  }
+  return Math.min(0.8, def / 100);
+}
+
+export function armorWeight(c: Colonist): number {
+  let w = 0;
+  for (const s of ['body', 'head', 'shield'] as GearSlot[]) {
+    const gr = c.equip[s];
+    if (gr) w += ITEMS[gr.type].weight ?? 0;
+  }
+  return Math.min(0.3, w);
+}
+
+export function warmth(c: Colonist): number {
+  let w = 0;
+  for (const s of ['clothes', 'head', 'body'] as GearSlot[]) {
+    const gr = c.equip[s];
+    if (gr) w += ITEMS[gr.type].warm ?? (s === 'body' ? 8 : 0);
+  }
+  return w;
+}
+
+/** Equipa o item; devolve o que estava no slot (para ser largado no chão). */
+export function equipGear(c: Colonist, type: ItemType, dur: number): Gear | undefined {
+  const slot = slotOf(type);
+  if (!slot) return undefined;
+  const old = c.equip[slot];
+  c.equip[slot] = { type, dur };
+  return old;
+}
+
+/** Procura no mapa um equipamento melhor do que o que o colono usa. Retorna o índice do item ou -1. */
+export function findBetterGear(g: Game, c: Colonist): number {
+  let best = -1;
+  let bestGain = 0;
+  for (const [i, it] of g.items) {
+    if (!isGear(it.type) || g.claims.has(`item:${i}`) || g.isUnreachable('equip', i)) continue;
+    const slot = slotOf(it.type);
+    if (!slot) continue;
+    // Armas e escudos só são equipados por quem pode usá-los; tudo mais é livre.
+    const cur = c.equip[slot];
+    const gain = gearScore(it.type) - (cur ? gearScore(cur.type) : -1);
+    if (gain <= 0) continue;
+    const d = manhattan(c.x, c.y, it.x, it.y);
+    const score = gain - d * 0.5;
+    if (score > bestGain) {
+      bestGain = score;
+      best = i;
+    }
+  }
+  return best;
+}

@@ -1,0 +1,227 @@
+import type { Role, Skill, WorkType } from '../data/defs';
+import type { GearSlot, ItemType } from '../data/items';
+
+export type TaskKind =
+  | 'chop'
+  | 'mine'
+  | 'fish'
+  | 'sow'
+  | 'harvest'
+  | 'haul'
+  | 'supply'
+  | 'build'
+  | 'craft'
+  | 'equip'
+  | 'eat'
+  | 'sleep'
+  | 'guard'
+  | 'wander'
+  | 'move'
+  | 'chat'
+  | 'chatwait'
+  | 'flee';
+
+export interface Task {
+  kind: TaskKind;
+  /** Tile alvo. */
+  tx: number;
+  ty: number;
+  /** Tile onde o colono fica para executar a tarefa. */
+  sx: number;
+  sy: number;
+  stage: 'move' | 'work';
+  work: number;
+  total: number;
+  /** Haul/supply: 0 = indo buscar, 1 = indo entregar. */
+  phase: number;
+  /** Haul: tile de destino. Supply: tile da obra. Sleep: tile da cama (-1 = chão). */
+  dest: number;
+  /** Supply: tipo de material. Craft: id da receita fica em `recipe`. */
+  itemType: ItemType | null;
+  recipe: string | null;
+  /** Chat/chatwait: id do parceiro. Craft: id da produção (bill). */
+  aux: number;
+  claims: string[];
+  version: number;
+}
+
+export interface Item {
+  type: ItemType;
+  x: number;
+  y: number;
+  count: number;
+  /** Durabilidade restante (somente equipamentos). */
+  dur?: number;
+}
+
+export interface Gear {
+  type: ItemType;
+  dur: number;
+}
+
+export interface Blueprint {
+  /** Id da estrutura; ids a partir de FLOOR_BASE são pisos. */
+  kind: number;
+  /** Trabalho de construção restante. */
+  work: number;
+  total: number;
+  need: Partial<Record<ItemType, number>>;
+  have: Partial<Record<ItemType, number>>;
+  /** Materiais já nas mãos de colonos a caminho. */
+  incoming: Partial<Record<ItemType, number>>;
+}
+
+export interface Bill {
+  id: number;
+  recipe: string;
+  /** count: fazer N; until: manter N em estoque; forever: sempre. */
+  mode: 'count' | 'until' | 'forever';
+  amount: number;
+  done: number;
+  paused: boolean;
+}
+
+/** Ordens diretas do jogador para um colono. */
+export type Command =
+  | { k: 'move'; x: number; y: number }
+  | { k: 'tile'; job: 'chop' | 'mine' | 'fish' | 'sow' | 'harvest' | 'build'; idx: number }
+  | { k: 'haul'; idx: number; dest?: number }
+  | { k: 'supply'; bp: number }
+  | { k: 'craft'; station: number }
+  | { k: 'equip'; idx: number }
+  | { k: 'use'; idx: number }
+  | { k: 'sleep'; idx: number };
+
+export interface Colonist {
+  id: number;
+  name: string;
+  role: Role;
+  x: number;
+  y: number;
+  fx: number;
+  fy: number;
+  t: number;
+  /** Velocidade do passo atual (afeta quanto t avança por tick). */
+  stepSpeed: number;
+  /** 1 = olhando para a direita, -1 = esquerda. */
+  facing: 1 | -1;
+  path: number[];
+  hunger: number;
+  energy: number;
+  hp: number;
+  mood: number;
+  squad: boolean;
+  task: Task | null;
+  carrying: { type: ItemType; count: number; dur?: number } | null;
+  equip: Partial<Record<GearSlot, Gear>>;
+  skills: Record<Skill, number>;
+  /** Prioridade por tipo de trabalho: 0 desligado, 1 alta, 2 média, 3 baixa. */
+  work: Record<WorkType, number>;
+  /** Se definido, só faz este tipo de trabalho. */
+  focus: WorkType | null;
+  cmds: Command[];
+  bubble: { text: string; until: number } | null;
+  buffs: Array<{ label: string; mood: number; until: number }>;
+  moodReasons: Array<[string, number]>;
+  ambience: number;
+  cd: number;
+  idle: number;
+  sleeping: boolean;
+  fighting: boolean;
+  flash: number;
+  lastChat: number;
+  equipCheck: number;
+  social: number;
+  groundSleep: number;
+  bedBonus: number;
+  hair: number;
+  cloth: number;
+}
+
+export type EnemyKind = 'raider' | 'archer' | 'brute';
+
+export interface Enemy {
+  id: number;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  fx: number;
+  fy: number;
+  t: number;
+  facing: 1 | -1;
+  hp: number;
+  maxHp: number;
+  path: number[];
+  cd: number;
+  repath: number;
+  flash: number;
+  /** Quantas tentativas seguidas de caminho falharam. */
+  stuck: number;
+}
+
+export interface GameEvent {
+  tick: number;
+  text: string;
+  kind: 'info' | 'good' | 'bad';
+}
+
+/** Eventos visuais emitidos pela simulação e consumidos pelo renderer. */
+export type FxEvent =
+  | { k: 'hit'; x: number; y: number; mat: 'wood' | 'stone' | 'plant' | 'build' | 'smelt' | 'water' }
+  | { k: 'break'; x: number; y: number; mat: 'wood' | 'stone'; dir: number }
+  | { k: 'gain'; x: number; y: number; text: string; color: string }
+  | { k: 'deliver'; x: number; y: number }
+  | { k: 'built'; x: number; y: number }
+  | { k: 'damage'; x: number; y: number; amount: number; foe: boolean }
+  | { k: 'death'; x: number; y: number; foe: boolean }
+  | { k: 'shot'; x: number; y: number; tx: number; ty: number }
+  | { k: 'crash'; x: number; y: number };
+
+export interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface Stats {
+  kills: number;
+  deaths: number;
+  history: { mood: number[]; pop: number[]; wealth: number[] };
+}
+
+export interface Snapshot {
+  v: 3;
+  seed: number;
+  tick: number;
+  speed: number;
+  rng: number;
+  world: {
+    tiles: Uint8Array;
+    trees: Uint8Array;
+    ore: Uint8Array;
+    structure: Uint8Array;
+    floor: Uint8Array;
+    designation: Uint8Array;
+    zone: Uint8Array;
+    zoneCrop: Uint8Array;
+    crop: Uint8Array;
+    growth: Uint16Array;
+  };
+  items: Item[];
+  blueprints: Array<[number, Blueprint]>;
+  bills: Array<[number, Bill[]]>;
+  structHp: Array<[number, number]>;
+  workDone: Array<[number, number]>;
+  colonists: Colonist[];
+  enemies: Enemy[];
+  events: GameEvent[];
+  stats: Stats;
+  squad: { drafted: boolean; rally: { x: number; y: number } | null; version: number };
+  mission: { level: number; target: number };
+  nextRaid: number;
+  nextArrival: number;
+  nextId: number;
+  nextBill: number;
+  gameOver: boolean;
+}

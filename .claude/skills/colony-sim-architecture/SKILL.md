@@ -9,7 +9,8 @@ description: Regras de arquitetura para o Go Colony (colony sim estilo RimWorld/
 - `src/sim/`: lógica pura (mundo, colonos, tarefas, zonas, tempo). **Nunca** importa DOM, canvas ou PixiJS.
 - `src/render/`: desenha o estado da simulação. Só lê, nunca altera.
 - `src/ui/`: menus e input touch. Emite *comandos* para a simulação.
-- `src/data/`: definições em dados (itens, receitas, culturas, construções), sem lógica.
+- `src/data/`: definições em dados, sem lógica: `items.ts`, `recipes.ts`, `structs.ts`, `crops.ts`, `defs.ts` (funções, habilidades, tipos de trabalho). **Conteúdo novo entra aqui primeiro** (item → receita → ícone em `art/sprites.ts`). Um teste valida que receitas só usam itens e bancadas existentes.
+- `src/sim/`: `game.ts` (estado, loop, motor de tarefas), `craft.ts` (produções), `gear.ts` (equipamentos), `combat.ts` (invasores), `commands.ts` (ordens diretas), `needs.ts` (eficiência e humor), `common.ts` (calendário e constantes).
 
 ## Regras
 - Tick fixo (ex.: 10 ticks/s). Velocidades 1x/2x/3x multiplicam ticks por frame, não o delta.

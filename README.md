@@ -17,19 +17,23 @@ Adicione `?debug=1` à URL para ver FPS e usar `window.__colony`; `?seed=123` mu
 
 ## O que o jogo tem
 
-- Mapa procedural com floresta, água, montanhas e minério, transições de terreno, decoração, ciclo de **dia e noite** com iluminação e estações.
-- Ordens de **cortar** e **minerar**, **zonas de estoque** e **fazendas** (cenoura, batata, trigo).
-- **Construção real**: o colono busca o material, leva até a obra e só então constrói. Colonos sem tarefa ajudam levando materiais.
-- Cada alvo é reservado por um colono (ninguém trabalha duas vezes na mesma árvore/obra).
-- Colonos com profissão, **habilidades que evoluem**, fome, sono (dormem à noite), humor, conversas, fuga quando feridos e balões de emoção.
-- Feedback visual: árvores balançam, racham e caem; pedras racham e se despedaçam; partículas, textos flutuantes (+5 Madeira), barras de progresso e animações de ferramenta.
-- **Toque em qualquer coisa** (item, árvore, pedra, obra, estrutura, plantação, zona, colono, invasor) para ver propriedades e cancelar/demolir/redirecionar.
-- Invasores, esquadrão militar com ponto de encontro, novos colonos quando há camas, missão de campanha, estatísticas e log de eventos.
+- **Dia de 4 minutos** (a 1x), com noite iluminada por tochas, fogueiras e forjas, e estações do ano.
+- **Colonos de verdade**: fome, energia, humor e vida mudam o desempenho (cansados e famintos trabalham e andam mais devagar). Só dormem quando a energia zera e só acordam cheios; **café** recupera energia sem dormir.
+- **Funções fixas e prioridades** por colono (10 funções, 9 tipos de trabalho com prioridade 1–3 ou desligado, e foco temporário).
+- **Comandos diretos**: mande um colono específico guardar um item, levar materiais a uma obra, cortar/minerar/pescar/colher, construir, trabalhar numa bancada, equipar, usar um item, dormir ou ir até um ponto (substituindo ou entrando numa fila).
+- **12 bancadas** (fogueira, bancada de trabalho, serraria, fornalha, forja, cozinha, moinho, tear, curtume, pedreiro, cervejaria, enfermaria), cada uma com suas receitas. Em cada bancada você cria produções: "Fazer N", "Manter N" ou "Sempre".
+- **Cerca de 70 itens** e **75 receitas**, com várias formas de obter o mesmo item (lingotes com madeira, carvão ou carvão vegetal; flechas, tecido, comidas, cerveja…).
+- **10 culturas**, pesca, minério de ferro e carvão, espólios de invasores.
+- **Equipamentos com durabilidade**: ferramentas aceleram o trabalho; armas (clava, faca, lança, espada, arco com flechas); armaduras, elmos e escudos; roupas com calor (inverno) e beleza. Tudo se desgasta e quebra.
+- **Construção**: 8 tipos de parede/porta/janela/cerca, 3 pisos, camas de 3 níveis, mesa, cadeira, baú, decoração e iluminação. Colonos levam os materiais até a obra; invasores quebram paredes.
+- **Invasores** de 3 tipos (saqueador, arqueiro, bruto), esquadrão com ponto de encontro, novos colonos quando há camas, missão de campanha, estatísticas e log de eventos.
+- Toque em qualquer coisa para ver propriedades e cancelar/demolir/redirecionar. Feedback visual em todas as ações.
 - Salvamento automático em IndexedDB.
 
 ## Estrutura
 
-- `src/sim/`: simulação pura (mundo, pathfinding, colonos, tempo). Sem DOM.
+- `src/data/`: itens, receitas, estruturas, plantações, funções (somente dados).
+- `src/sim/`: simulação pura (mundo, pathfinding, colonos, combate, bancadas, equipamentos, comandos). Sem DOM.
 - `src/render/`: câmera, desenho no canvas e efeitos visuais (partículas, iluminação).
 - `src/art/`: paleta e sprites procedurais (arte original).
 - `src/ui/`: input touch, HUD, inspeção de objetos e ferramentas.

@@ -1,6 +1,21 @@
-import { CROPS, ITEM_INFO, ROLE_NAME, SKILLS, SKILL_NAME, STRUCTS } from '../data/defs';
+import {
+  CROPS,
+  ITEMS,
+  ROLE_ICON,
+  ROLE_NAME,
+  SKILLS,
+  SKILL_NAME,
+  STATION_WORK,
+  WORK_NAME,
+  buildable,
+  isGear,
+  type ItemType,
+} from '../data/defs';
+import { ALL_SLOTS, SLOT_NAME, armorReduction } from '../sim/gear';
 import type { Selection } from '../render/renderer';
+import { commandOptions } from '../sim/commands';
 import { CHOP_WORK, MINE_WORK, skillLevel, taskLabel, type Colonist, type Game } from '../sim/game';
+import { efficiency } from '../sim/needs';
 import { Tile } from '../sim/world';
 
 export interface CardAction {
@@ -45,16 +60,46 @@ export function inspectAt(game: Game, tx: number, ty: number): Selection | null 
 
 const face = (mood: number) => (mood >= 65 ? '😀' : mood >= 40 ? '😐' : '🙁');
 
-function colonistCard(game: Game, c: Colonist): Card {
-  const lines: Array<[string, string]> = [
-    ['Profissão', ROLE_NAME[c.role]],
-    ['Tarefa', taskLabel(c) + (c.task && c.task.kind !== 'sleep' && c.task.kind !== 'guard' ? ` (${c.task.tx}, ${c.task.ty})` : '')],
-  ];
-  if (c.carrying) lines.push(['Carregando', `${c.carrying.count}× ${ITEM_INFO[c.carrying.type].name}`]);
-  if (c.task?.kind === 'supply' && c.task.phase === 1) {
-    const bp = game.blueprints.get(c.task.dest);
-    if (bp) lines.push(['Obra', `${STRUCTS[bp.kind].name} em (${c.task.tx}, ${c.task.ty})`]);
+/** Descrição de um item: o que faz e quanto dura. */
+export function itemStats(type: ItemType, dur?: number): Array<[string, string]> {
+  const d = ITEMS[type];
+  const out: Array<[string, string]> = [];
+  if (d.dur) out.push(['Durabilidade', `${Math.max(0, Math.round(dur ?? d.dur))}/${d.dur}`]);
+  if (d.cat === 'tool') out.push(['Efeito', `Trabalho ×${d.power} mais rápido`]);
+  if (d.cat === 'weapon') {
+    out.push(['Dano', `${d.dmg} a cada ${d.cd} ticks`]);
+    out.push(['Alcance', `${d.range}${d.ammo ? ` (usa ${ITEMS[d.ammo].name.toLowerCase()})` : ''}`]);
   }
+  if (d.cat === 'armor') {
+    out.push(['Defesa', `${d.def}% menos dano`]);
+    if (d.weight) out.push(['Peso', `${Math.round(d.weight * 100)}% mais lento`]);
+  }
+  if (d.cat === 'clothes') out.push(['Calor', `${d.warm}${d.beauty ? ` · Beleza +${d.beauty}` : ''}`]);
+  if (d.food) out.push(['Nutrição', `+${d.food} de fome`]);
+  if (d.energy) out.push(['Energia', `+${d.energy}`]);
+  if (d.heal) out.push(['Cura', `+${d.heal} de vida`]);
+  if (d.mood) out.push(['Humor', `+${d.mood} por um tempo`]);
+  return out;
+}
+
+function colonistCard(c: Colonist): Card {
+  const eff = efficiency(c);
+  const lines: Array<[string, string]> = [
+    ['Função', `${ROLE_ICON[c.role]} ${ROLE_NAME[c.role]}${c.focus ? ` · foco: ${WORK_NAME[c.focus]}` : ''}`],
+    ['Tarefa', taskLabel(c) + (c.task && c.task.kind !== 'sleep' && c.task.kind !== 'guard' ? ` (${c.task.tx}, ${c.task.ty})` : '')],
+    ['Desempenho', `${Math.round(eff.mult * 100)}%${eff.notes.length ? ` (${eff.notes.map(([l]) => l).join(', ')})` : ''}`],
+  ];
+  if (c.cmds.length) lines.push(['Ordens na fila', String(c.cmds.length)]);
+  if (c.carrying) lines.push(['Carregando', `${c.carrying.count}× ${ITEMS[c.carrying.type].name}`]);
+  const gear = ALL_SLOTS.filter((s) => c.equip[s]).map((s) => {
+    const g = c.equip[s]!;
+    return `${SLOT_NAME[s]}: ${ITEMS[g.type].name} (${Math.round((g.dur / (ITEMS[g.type].dur ?? 1)) * 100)}%)`;
+  });
+  lines.push(['Equipamento', gear.length ? gear.join(' · ') : 'nenhum']);
+  const red = armorReduction(c);
+  if (red > 0) lines.push(['Proteção', `${Math.round(red * 100)}% menos dano`]);
+  const why = c.moodReasons.filter(([l]) => l !== 'Base').map(([l, v]) => `${l} ${v > 0 ? '+' : ''}${v}`);
+  if (why.length) lines.push(['Humor', why.join(' · ')]);
   lines.push(['Habilidades', SKILLS.map((s) => `${SKILL_NAME[s]} ${skillLevel(c.skills[s])}`).join(' · ')]);
   return {
     title: c.name,
@@ -67,6 +112,8 @@ function colonistCard(game: Game, c: Colonist): Card {
       { label: 'Humor', value: c.mood, color: '#4cd964' },
     ],
     actions: [
+      { label: '🎯 Comandar', act: 'command' },
+      { label: '⚙️ Funções', act: 'work' },
       ...(c.task && c.task.kind !== 'sleep' ? [{ label: 'Cancelar tarefa', act: 'cancelTask' }] : []),
       { label: c.squad ? 'Sair do esquadrão' : 'Entrar no esquadrão', act: 'toggleSquad' },
       { label: 'Focar câmera', act: 'focus' },
@@ -95,22 +142,23 @@ function tileCard(game: Game, idx: number): Card {
   const tile = w.tiles[idx];
 
   if (item) {
-    const info = ITEM_INFO[item.type];
+    const info = ITEMS[item.type];
     title = info.name;
     icon = '📦';
     lines.push(['Quantidade', String(item.count)]);
     lines.push(['Valor', `${info.value * item.count} (${info.value} cada)`]);
-    if (info.food > 0) lines.push(['Nutrição', `+${info.food} de fome por unidade`]);
+    lines.push(...itemStats(item.type, item.dur));
     lines.push(['Local', w.zone[idx] === 1 ? 'Em zona de estoque' : 'Solto no chão']);
     const o = owner(`item:${idx}`);
     if (o) lines.push(['Reservado por', o]);
+    void isGear;
   }
   if (bp) {
-    const def = STRUCTS[bp.kind];
+    const def = buildable(bp.kind);
     title ||= `${def.name} (obra)`;
     icon ||= '🏗️';
-    for (const t of Object.keys(bp.need) as Array<keyof typeof ITEM_INFO>) {
-      lines.push([`Material: ${ITEM_INFO[t].name}`, `${bp.have[t] ?? 0}/${bp.need[t]}` + ((bp.incoming[t] ?? 0) > 0 ? ` (+${bp.incoming[t]} a caminho)` : '')]);
+    for (const t of Object.keys(bp.need)) {
+      lines.push([`Material: ${ITEMS[t].name}`, `${bp.have[t] ?? 0}/${bp.need[t]}` + ((bp.incoming[t] ?? 0) > 0 ? ` (+${bp.incoming[t]} a caminho)` : '')]);
     }
     lines.push(['Construção', `${Math.round((1 - bp.work / bp.total) * 100)}%`]);
     const o = owner(`build:${idx}`);
@@ -118,14 +166,34 @@ function tileCard(game: Game, idx: number): Card {
     actions.push({ label: 'Cancelar construção', act: 'cancelBp', danger: true });
   }
   if (struct) {
-    const def = STRUCTS[struct];
+    const def = buildable(struct);
     title ||= def.name;
-    icon ||= struct === 1 ? '🧱' : struct === 2 ? '🛏️' : '🔥';
-    if (struct === 2) lines.push(['Ocupada por', owner(`bed:${idx}`) ?? 'ninguém']);
-    if (struct === 3) lines.push(['Receita', '2 minérios + 1 madeira → 1 lingote']);
-    if (struct === 3 && owner(`smelt:${idx}`)) lines.push(['Fundindo', owner(`smelt:${idx}`)!]);
-    lines.push(['Valor', struct === 1 ? '5' : struct === 2 ? '20' : '30']);
+    icon ||= '🏠';
+    const hp = game.structHp.get(idx) ?? def.hp;
+    lines.push(['Resistência', `${Math.round(hp)}/${def.hp}`]);
+    if (def.comfort) {
+      lines.push(['Conforto', `×${def.comfort} de descanso`]);
+      lines.push(['Ocupada por', owner(`bed:${idx}`) ?? 'ninguém']);
+    }
+    if (def.station) {
+      lines.push(['Trabalho', WORK_NAME[STATION_WORK[struct]]]);
+      const bills = game.bills.get(idx)?.length ?? 0;
+      lines.push(['Produções', bills ? String(bills) : 'nenhuma']);
+      const o = owner(`craft:${idx}`);
+      if (o) lines.push(['Em uso por', o]);
+      actions.push({ label: '🛠️ Produção', act: 'bills' });
+    }
+    if (def.beauty) lines.push(['Beleza', `+${def.beauty}`]);
+    if (def.light) lines.push(['Luz', `raio ${def.light}`]);
     actions.push({ label: 'Demolir (devolve materiais)', act: 'demolish', danger: true });
+  }
+  const floor = w.floor[idx];
+  if (floor) {
+    const def = buildable(100 + floor);
+    title ||= def.name;
+    icon ||= '🟫';
+    lines.push(['Piso', `${def.name} · velocidade ×${def.speed}${def.beauty ? ` · beleza +${def.beauty}` : ''}`]);
+    actions.push({ label: 'Remover piso', act: 'removeFloor', danger: true });
   }
   if (crop) {
     const def = CROPS[crop];
@@ -133,7 +201,7 @@ function tileCard(game: Game, idx: number): Card {
     title ||= def.name;
     icon ||= '🌱';
     lines.push(['Crescimento', pct >= 100 ? 'Pronta para colher' : `${pct}%`]);
-    lines.push(['Rende', `${def.yield}× ${ITEM_INFO[def.item].name}`]);
+    lines.push(['Rende', `${def.yield}× ${ITEMS[def.item].name}`]);
   }
   if (w.trees[idx]) {
     title ||= 'Pinheiro';
@@ -150,9 +218,10 @@ function tileCard(game: Game, idx: number): Card {
     }
   }
   if (tile === Tile.Stone) {
-    title ||= w.ore[idx] ? 'Rocha com minério' : 'Rocha';
-    icon ||= w.ore[idx] ? '💎' : '🪨';
-    lines.push(['Rende', w.ore[idx] ? '3× Pedra + 2× Minério' : '3× Pedra']);
+    const ore = w.ore[idx];
+    title ||= ore === 1 ? 'Rocha com minério de ferro' : ore === 2 ? 'Rocha com carvão' : 'Rocha';
+    icon ||= ore ? '💎' : '🪨';
+    lines.push(['Rende', ore === 1 ? '3× Pedra + 2× Minério' : ore === 2 ? '3× Pedra + 2× Carvão' : '3× Pedra']);
     if (w.designation[idx] === 2) {
       const done = Math.round(((game.workDone.get(idx) ?? 0) / MINE_WORK) * 100);
       lines.push(['Ordem', done > 0 ? `Minerando (${done}%)` : 'Marcada para minerar']);
@@ -161,6 +230,17 @@ function tileCard(game: Game, idx: number): Card {
       actions.push({ label: 'Cancelar ordem de minerar', act: 'cancelDes' });
     } else {
       actions.push({ label: 'Marcar para minerar', act: 'markMine' });
+    }
+  }
+  if (tile === Tile.Water) {
+    title ||= 'Água';
+    icon ||= '💧';
+    lines.push(['Rende', 'Peixe (com vara pesca mais rápido)']);
+    if (w.designation[idx] === 3) {
+      lines.push(['Ordem', 'Ponto de pesca']);
+      actions.push({ label: 'Cancelar ponto de pesca', act: 'cancelDes' });
+    } else {
+      actions.push({ label: 'Marcar para pescar', act: 'markFish' });
     }
   }
   if (w.zone[idx]) {
@@ -176,22 +256,25 @@ function tileCard(game: Game, idx: number): Card {
     lines.push(['Terreno', tile === Tile.Water ? 'Intransitável' : 'Livre para construir']);
   }
   lines.push(['Posição', `${x}, ${y}`]);
+  // Qualquer coisa tocada pode virar uma ordem direta para um colono específico.
+  const probe = game.colonists[0];
+  if (probe && commandOptions(game, probe, idx).length > 0) actions.unshift({ label: '🎯 Mandar colono…', act: 'send' });
   return { title, icon, lines, actions };
 }
 
 export function describe(game: Game, sel: Selection): Card | null {
   if (sel.type === 'colonist') {
     const c = game.colonists.find((k) => k.id === sel.id);
-    return c ? colonistCard(game, c) : null;
+    return c ? colonistCard(c) : null;
   }
   if (sel.type === 'enemy') {
     const e = game.enemies.find((k) => k.id === sel.id);
     if (!e) return null;
     return {
-      title: 'Invasor',
+      title: { raider: 'Saqueador', archer: 'Arqueiro', brute: 'Bruto' }[e.kind],
       icon: '👹',
       lines: [['Posição', `${e.x}, ${e.y}`]],
-      bars: [{ label: 'Vida', value: (e.hp / 25) * 100, color: '#e44' }],
+      bars: [{ label: 'Vida', value: (e.hp / e.maxHp) * 100, color: '#e44' }],
       actions: [],
     };
   }

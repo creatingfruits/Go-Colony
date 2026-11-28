@@ -11,6 +11,13 @@ const DIRS: ReadonlyArray<readonly [number, number]> = [
  * A* em grade (4 direções). Retorna os índices dos tiles do caminho, sem o ponto
  * de partida, ou null se não houver caminho dentro do limite de nós.
  */
+export interface PathOptions {
+  /** Substitui `world.isWalkable` (ex.: invasores atravessam paredes quebráveis). */
+  passable?: (x: number, y: number) => boolean;
+  /** Custo extra de entrar no tile (padrão 1). */
+  cost?: (x: number, y: number) => number;
+}
+
 export function findPath(
   world: World,
   sx: number,
@@ -18,8 +25,11 @@ export function findPath(
   tx: number,
   ty: number,
   maxNodes = 6000,
+  opts: PathOptions = {},
 ): number[] | null {
-  if (!world.isWalkable(tx, ty)) return null;
+  const passable = opts.passable ?? ((x: number, y: number) => world.isWalkable(x, y));
+  const cost = opts.cost;
+  if (!passable(tx, ty)) return null;
   const w = world.width;
   const start = sy * w + sx;
   const goal = ty * w + tx;
@@ -81,10 +91,10 @@ export function findPath(
     for (const [dx, dy] of DIRS) {
       const nx = cx + dx;
       const ny = cy + dy;
-      if (!world.isWalkable(nx, ny)) continue;
+      if (!passable(nx, ny)) continue;
       const ni = ny * w + nx;
       if (closed[ni]) continue;
-      const ng = g[cur] + 1;
+      const ng = g[cur] + (cost ? cost(nx, ny) : 1);
       if (ng < g[ni]) {
         g[ni] = ng;
         parent[ni] = cur;

@@ -1,4 +1,5 @@
 import { TILE } from './art/sprites';
+import { ITEMS, STRUCTS } from './data/defs';
 import { Camera } from './render/camera';
 import { Renderer } from './render/renderer';
 import { Game, TICKS_PER_SECOND } from './sim/game';
@@ -10,6 +11,7 @@ import { applyTool, ui } from './ui/state';
 const FLASH: Record<string, string> = {
   chop: '#ff6a6a',
   mine: '#ffe060',
+  fish: '#6ebeff',
   cancel: '#ffffff',
   build: '#9ec8ff',
   'zone-stock': '#ff9a3c',
@@ -111,6 +113,8 @@ async function boot(): Promise<void> {
   requestAnimationFrame(frame);
 
   if (debug) {
+    (window as unknown as Record<string, unknown>).__items = ITEMS;
+    (window as unknown as Record<string, unknown>).__structs = STRUCTS;
     (window as unknown as Record<string, unknown>).__colony = {
       game,
       camera,

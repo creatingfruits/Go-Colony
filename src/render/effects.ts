@@ -34,6 +34,13 @@ interface Ring {
   color: string;
   size: number;
 }
+interface Shot {
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+  t: number;
+}
 interface Flash {
   rect: Rect;
   t: number;
@@ -52,6 +59,7 @@ export class Effects {
   private falls: TreeFall[] = [];
   private rings: Ring[] = [];
   private flashes: Flash[] = [];
+  private shots: Shot[] = [];
 
   private spawn(
     x: number,
@@ -89,6 +97,8 @@ export class Effects {
             this.spawn(x, y, 4, [PAL.stoneLight, PAL.stone, '#ffffff'], { speed: 35, up: 50, life: 0.5 });
           } else if (e.mat === 'plant') {
             this.spawn(x, y, 2, [PAL.pineLight, PAL.pine], { speed: 20, up: 30 });
+          } else if (e.mat === 'water') {
+            this.spawn(x, y, 4, ['#d8f0ff', '#93b6cf', '#ffffff'], { speed: 25, up: 55, life: 0.6 });
           } else if (e.mat === 'build') {
             this.spawn(x, y, 3, [PAL.fireLight, '#ffffff', PAL.woodLight], { speed: 35, up: 45, life: 0.4 });
           } else {
@@ -104,6 +114,13 @@ export class Effects {
             this.spawn(x, y, 16, [PAL.stoneLight, PAL.stone, PAL.stoneDark], { speed: 55, up: 70, life: 0.8, size: 2 });
             this.spawn(x, y, 6, ['#b9b3a6', '#8d877b'], { speed: 20, up: 20, grav: -10, life: 1.0, size: 3 });
           }
+          break;
+        case 'shot':
+          this.shots.push({ x, y, tx: e.tx * TILE, ty: e.ty * TILE, t: 0 });
+          break;
+        case 'crash':
+          this.spawn(x, y, 18, [PAL.stoneLight, PAL.woodLight, PAL.wood, PAL.stoneDark], { speed: 60, up: 70, life: 0.9, size: 2 });
+          this.spawn(x, y, 6, ['#b9b3a6', '#8d877b'], { speed: 20, up: 20, grav: -10, life: 1.0, size: 3 });
           break;
         case 'gain':
           this.floaters.push({ x, y: y - 6, text: e.text, color: e.color, t: 0, big: false });
@@ -155,6 +172,8 @@ export class Effects {
     this.falls = this.falls.filter((f) => f.t < 1.4);
     for (const r of this.rings) r.t += dt;
     this.rings = this.rings.filter((r) => r.t < 0.6);
+    for (const sh of this.shots) sh.t += dt;
+    this.shots = this.shots.filter((sh) => sh.t < 0.18);
     for (const f of this.flashes) f.t += dt;
     this.flashes = this.flashes.filter((f) => f.t < 0.5);
   }
@@ -194,6 +213,17 @@ export class Effects {
       ctx.lineWidth = 1.5 / zoom;
       ctx.beginPath();
       ctx.ellipse(r.x, r.y, r.size * k + 2, (r.size * k + 2) * 0.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (const sh of this.shots) {
+      const k = sh.t / 0.18;
+      const x = sh.x + (sh.tx - sh.x) * k;
+      const y = sh.y + (sh.ty - sh.y) * k;
+      ctx.strokeStyle = '#f0e0b0';
+      ctx.lineWidth = 1.2 / zoom;
+      ctx.beginPath();
+      ctx.moveTo(x - (sh.tx - sh.x) * 0.12, y - (sh.ty - sh.y) * 0.12);
+      ctx.lineTo(x, y);
       ctx.stroke();
     }
     for (const p of this.particles) {

@@ -26,7 +26,8 @@
       #mission { font-size: 12px; color: #ffe27a; }
 
       #menu { position: fixed; top: 0; right: 0; bottom: 0; width: calc(90px + env(safe-area-inset-right)); padding: 8px calc(6px + env(safe-area-inset-right)) 8px 6px; display: flex; flex-direction: column; gap: 6px; background: rgba(28, 26, 31, 0.6); }
-      #menu button { flex: 1; min-height: 44px; max-height: 84px; color: var(--hi); font-weight: bold; font-size: 13px; text-shadow: 0 1px 0 #000; }
+      #menu { overflow-y: auto; }
+      #menu button { flex: 1 0 auto; min-height: 58px; max-height: 84px; color: var(--hi); font-weight: bold; font-size: 13px; text-shadow: 0 1px 0 #000; }
       #menu button.back { color: #fff; font-size: 22px; }
       #menu .ic { display: block; font-size: 20px; line-height: 1.1; }
       #menu button.active { background: #7a7a1a; border-color: var(--hi); }
@@ -36,7 +37,7 @@
       #bl button.alert { background: #c9a227; animation: pulse 1s infinite; }
       @keyframes pulse { 50% { transform: scale(1.12); } }
 
-      #banner { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; background: rgba(120, 30, 90, 0.92); border-radius: 8px; font-weight: bold; font-size: 14px; white-space: nowrap; }
+      #banner { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; background: rgba(120, 30, 90, 0.92); border-radius: 8px; font-weight: bold; font-size: 14px; max-width: calc(100vw - 340px); }
       #banner.show { display: flex; }
       #banner button { width: 36px; height: 36px; }
 
@@ -83,6 +84,24 @@
       .events .ev { padding: 6px 8px; margin-bottom: 4px; background: rgba(255, 255, 255, 0.06); border-radius: 4px; font-size: 14px; }
       .ev span { opacity: 0.6; margin-right: 6px; font-family: monospace; }
       .ev.good { color: #7dff9a; } .ev.bad { color: #ff8a8a; } .ev.info { color: #ffe27a; }
+      .sec { margin: 12px 0 6px; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.7; }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+      .chip { padding: 6px 10px; font-size: 13px; border-radius: 16px; }
+      .chip.on { background: var(--hi); color: #222; border-color: #fff; }
+      .wrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 14px; }
+      .wrow > div { display: flex; gap: 4px; }
+      .wrow .chip { min-width: 40px; padding: 5px 8px; border-radius: 8px; }
+      .bill { background: rgba(255,255,255,0.06); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+      .bill.paused { opacity: 0.55; }
+      .bh { display: flex; justify-content: space-between; align-items: center; }
+      .bh button { width: 30px; height: 30px; padding: 0; }
+      .bm { display: flex; align-items: center; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+      .bm button { padding: 5px 9px; min-width: 34px; }
+      .bm b { min-width: 24px; text-align: center; }
+      .lack { color: #ff9a9a; }
+      .recs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-bottom: 10px; }
+      .rec { text-align: left; padding: 8px 10px; font-size: 13px; }
+      .rec small { display: block; margin-top: 3px; font-size: 11px; opacity: 0.85; }
       .help { padding-left: 20px; line-height: 1.5; font-size: 14px; margin: 0; }
     </style>
   </head>

@@ -1,56 +1,124 @@
-/** Definições do jogo em forma de dados (sem lógica). */
+/** Definições do jogo em forma de dados (sem lógica): funções, habilidades, nomes. */
 
-export type ItemType = 'wood' | 'stone' | 'ore' | 'ingot' | 'carrot' | 'potato' | 'wheat';
+export * from './items';
+export * from './crops';
+export * from './structs';
+export * from './recipes';
 
-export const ITEM_ORDER: ItemType[] = ['wood', 'stone', 'ore', 'ingot', 'carrot', 'potato', 'wheat'];
-
-export const ITEM_INFO: Record<ItemType, { name: string; value: number; food: number }> = {
-  wood: { name: 'Madeira', value: 1, food: 0 },
-  stone: { name: 'Pedra', value: 1, food: 0 },
-  ore: { name: 'Minério', value: 3, food: 0 },
-  ingot: { name: 'Lingote de ferro', value: 10, food: 0 },
-  carrot: { name: 'Cenoura', value: 2, food: 30 },
-  potato: { name: 'Batata', value: 2, food: 40 },
-  wheat: { name: 'Trigo', value: 2, food: 25 },
+export type Skill = 'wood' | 'mine' | 'fish' | 'farm' | 'carry' | 'build' | 'craft' | 'smith' | 'cook' | 'combat';
+export const SKILLS: Skill[] = ['wood', 'mine', 'fish', 'farm', 'carry', 'build', 'craft', 'smith', 'cook', 'combat'];
+export const SKILL_NAME: Record<Skill, string> = {
+  wood: 'Lenha',
+  mine: 'Mineração',
+  fish: 'Pesca',
+  farm: 'Cultivo',
+  carry: 'Transporte',
+  build: 'Construção',
+  craft: 'Artesanato',
+  smith: 'Ferraria',
+  cook: 'Culinária',
+  combat: 'Combate',
 };
 
-export const STACK_MAX = 20;
-
-/** Culturas: o índice é o valor guardado nos arrays do mundo (0 = nenhuma). */
-export const CROPS: Record<number, { item: ItemType; name: string; grow: number; yield: number }> = {
-  1: { item: 'carrot', name: 'Cenoura', grow: 900, yield: 3 },
-  2: { item: 'potato', name: 'Batata', grow: 1200, yield: 4 },
-  3: { item: 'wheat', name: 'Trigo', grow: 1500, yield: 3 },
+/** Tipos de trabalho que podem ser ligados/desligados e priorizados por colono. */
+export type WorkType = 'chop' | 'mine' | 'fish' | 'farm' | 'haul' | 'build' | 'craft' | 'smith' | 'cook';
+export const WORK_TYPES: WorkType[] = ['chop', 'mine', 'fish', 'farm', 'haul', 'build', 'craft', 'smith', 'cook'];
+export const WORK_NAME: Record<WorkType, string> = {
+  chop: 'Lenhador',
+  mine: 'Mineração',
+  fish: 'Pesca',
+  farm: 'Fazenda',
+  haul: 'Transporte',
+  build: 'Construção',
+  craft: 'Artesanato',
+  smith: 'Ferraria',
+  cook: 'Cozinha',
+};
+export const WORK_ICON: Record<WorkType, string> = {
+  chop: '🪓',
+  mine: '⛏️',
+  fish: '🎣',
+  farm: '🌾',
+  haul: '📦',
+  build: '🔨',
+  craft: '🧵',
+  smith: '⚒️',
+  cook: '🍳',
+};
+export const WORK_SKILL: Record<WorkType, Skill> = {
+  chop: 'wood',
+  mine: 'mine',
+  fish: 'fish',
+  farm: 'farm',
+  haul: 'carry',
+  build: 'build',
+  craft: 'craft',
+  smith: 'smith',
+  cook: 'cook',
 };
 
-export const Struct = { None: 0, Wall: 1, Bed: 2, Furnace: 3 } as const;
-
-export const STRUCTS: Record<number, { name: string; cost: Partial<Record<ItemType, number>>; work: number }> = {
-  1: { name: 'Parede', cost: { stone: 1 }, work: 20 },
-  2: { name: 'Cama', cost: { wood: 4 }, work: 40 },
-  3: { name: 'Fornalha', cost: { stone: 8 }, work: 60 },
+/** Qual tipo de trabalho usa cada bancada. */
+export const STATION_WORK: Record<number, WorkType> = {
+  40: 'cook',
+  41: 'craft',
+  42: 'craft',
+  43: 'smith',
+  44: 'smith',
+  45: 'cook',
+  46: 'cook',
+  47: 'craft',
+  48: 'craft',
+  49: 'craft',
+  50: 'cook',
+  51: 'craft',
 };
 
-export type Role = 'farmer' | 'woodcutter' | 'miner' | 'builder' | 'hauler';
-export const ROLES: Role[] = ['farmer', 'woodcutter', 'miner', 'builder', 'hauler'];
+export type Role =
+  | 'farmer'
+  | 'woodcutter'
+  | 'miner'
+  | 'builder'
+  | 'hauler'
+  | 'crafter'
+  | 'cook'
+  | 'smith'
+  | 'fisher'
+  | 'soldier';
+export const ROLES: Role[] = [
+  'farmer',
+  'woodcutter',
+  'miner',
+  'builder',
+  'hauler',
+  'crafter',
+  'cook',
+  'smith',
+  'fisher',
+  'soldier',
+];
 export const ROLE_NAME: Record<Role, string> = {
   farmer: 'Fazendeiro',
   woodcutter: 'Lenhador',
   miner: 'Minerador',
   builder: 'Construtor',
   hauler: 'Carregador',
+  crafter: 'Artesão',
+  cook: 'Cozinheiro',
+  smith: 'Ferreiro',
+  fisher: 'Pescador',
+  soldier: 'Soldado',
 };
-
-export type WorkKind = 'harvest' | 'sow' | 'haul' | 'build' | 'supply' | 'chop' | 'mine' | 'smelt';
-
-export type Skill = 'wood' | 'mine' | 'farm' | 'build' | 'carry';
-export const SKILLS: Skill[] = ['wood', 'mine', 'farm', 'build', 'carry'];
-export const SKILL_NAME: Record<Skill, string> = {
-  wood: 'Lenha',
-  mine: 'Mineração',
-  farm: 'Cultivo',
-  build: 'Construção',
-  carry: 'Transporte',
+export const ROLE_ICON: Record<Role, string> = {
+  farmer: '🌾',
+  woodcutter: '🪓',
+  miner: '⛏️',
+  builder: '🔨',
+  hauler: '📦',
+  crafter: '🧵',
+  cook: '🍳',
+  smith: '⚒️',
+  fisher: '🎣',
+  soldier: '⚔️',
 };
 export const ROLE_SKILL: Record<Role, Skill> = {
   farmer: 'farm',
@@ -58,30 +126,36 @@ export const ROLE_SKILL: Record<Role, Skill> = {
   miner: 'mine',
   builder: 'build',
   hauler: 'carry',
+  crafter: 'craft',
+  cook: 'cook',
+  smith: 'smith',
+  fisher: 'fish',
+  soldier: 'combat',
 };
-/** Habilidade treinada por cada tarefa. */
-export const TASK_SKILL: Partial<Record<string, Skill>> = {
-  chop: 'wood',
-  mine: 'mine',
-  sow: 'farm',
-  harvest: 'farm',
-  build: 'build',
-  smelt: 'build',
-  supply: 'carry',
-  haul: 'carry',
+/** Tipo de trabalho principal e secundários de cada função. */
+const ROLE_FOCUS: Record<Role, { main: WorkType[]; side: WorkType[] }> = {
+  farmer: { main: ['farm'], side: ['haul', 'cook'] },
+  woodcutter: { main: ['chop'], side: ['haul', 'build'] },
+  miner: { main: ['mine'], side: ['haul', 'smith'] },
+  builder: { main: ['build'], side: ['haul', 'craft'] },
+  hauler: { main: ['haul'], side: ['build', 'farm'] },
+  crafter: { main: ['craft'], side: ['haul', 'build'] },
+  cook: { main: ['cook'], side: ['farm', 'fish', 'haul'] },
+  smith: { main: ['smith'], side: ['mine', 'haul'] },
+  fisher: { main: ['fish'], side: ['cook', 'haul'] },
+  soldier: { main: [], side: ['haul'] },
 };
 
-/**
- * Ordem em que cada profissão procura trabalho. Quem não tem nada melhor para
- * fazer cai em `supply` e ajuda as obras levando materiais.
- */
-export const ROLE_PRIORITY: Record<Role, WorkKind[]> = {
-  farmer: ['harvest', 'sow', 'haul', 'build', 'chop', 'mine', 'smelt', 'supply'],
-  woodcutter: ['chop', 'haul', 'build', 'harvest', 'sow', 'mine', 'smelt', 'supply'],
-  miner: ['mine', 'haul', 'smelt', 'build', 'chop', 'harvest', 'sow', 'supply'],
-  builder: ['build', 'supply', 'smelt', 'haul', 'chop', 'mine', 'harvest', 'sow'],
-  hauler: ['supply', 'haul', 'harvest', 'sow', 'build', 'chop', 'mine', 'smelt'],
-};
+/** Prioridades por tipo de trabalho (0 desligado, 1 alta, 2 média, 3 baixa). */
+export function rolePreset(role: Role, only = false): Record<WorkType, number> {
+  const f = ROLE_FOCUS[role];
+  const out = {} as Record<WorkType, number>;
+  for (const w of WORK_TYPES) out[w] = only ? 0 : 3;
+  for (const w of f.side) out[w] = 2;
+  for (const w of f.main) out[w] = 1;
+  if (only && f.main.length === 0) out.haul = 3;
+  return out;
+}
 
 export const SEASONS = ['Primavera', 'Verão', 'Outono', 'Inverno'];
 export const STATUS_NAMES = ['Posto Avançado', 'Vilarejo', 'Vila', 'Cidade', 'Metrópole'];

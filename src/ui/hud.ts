@@ -1,6 +1,41 @@
-import { CROPS, ITEM_INFO, ITEM_ORDER, ROLE_NAME, SEASONS, STATUS_NAMES, STRUCTS } from '../data/defs';
+import {
+  CAT_NAME,
+  CAT_ORDER,
+  CROPS,
+  FLOORS,
+  FLOOR_BASE,
+  ITEMS,
+  ROLES,
+  ROLE_ICON,
+  ROLE_NAME,
+  SEASONS,
+  STATUS_NAMES,
+  STRUCT_LIST,
+  WORK_ICON,
+  WORK_NAME,
+  WORK_TYPES,
+  RECIPE_BY_ID,
+  buildable,
+  recipesFor,
+  type Buildable,
+  type ItemType,
+  type Role,
+  type WorkType,
+} from '../data/defs';
 import type { Camera } from '../render/camera';
-import { formatClock, formatDate, isNight, isPlantingSeason, seasonOf, taskLabel, TICKS_PER_MONTH, type Game } from '../sim/game';
+import { commandOptions, issueCommand } from '../sim/commands';
+import { hasIngredients, recipeCost, recipeTitle } from '../sim/craft';
+import {
+  TICKS_PER_MONTH,
+  dayNumber,
+  formatClock,
+  isNight,
+  isPlantingSeason,
+  seasonOf,
+  taskLabel,
+  type Game,
+} from '../sim/game';
+import { efficiency } from '../sim/needs';
 import { describe, inspectAt, type Card } from './inspect';
 import { sameTool, toolLabel, ui, type Tool } from './state';
 
@@ -21,10 +56,50 @@ const SERIES = [
   { key: 'wealth', name: 'Riqueza', color: '#ffcc00' },
 ] as const;
 
+const BUILD_ICON: Record<string, string> = {
+  wall_wood: '🪵',
+  wall_stone: '🧱',
+  wall_brick: '🧱',
+  wall_iron: '⬛',
+  fence: '🚧',
+  window: '🪟',
+  door_wood: '🚪',
+  door_iron: '🚪',
+  bed_hay: '🛏️',
+  bed_wood: '🛏️',
+  bed_comfy: '🛌',
+  table: '🍽️',
+  chair: '🪑',
+  chest: '🧰',
+  torch: '🔥',
+  statue: '🗿',
+  flowerpot: '🪴',
+  rug: '🟪',
+  campfire: '🔥',
+  workbench: '🛠️',
+  sawmill: '🪚',
+  furnace: '🏭',
+  smithy: '⚒️',
+  kitchen: '🍳',
+  mill: '🌾',
+  loom: '🧵',
+  tannery: '🐄',
+  masonry: '🧱',
+  brewery: '🍺',
+  medbench: '⚕️',
+  floor_wood: '🟫',
+  floor_stone: '⬜',
+  floor_brick: '🟥',
+};
+
 const $ = (id: string) => document.getElementById(id)!;
 const bar = (v: number, color: string) =>
   `<div class="bar"><div style="width:${Math.max(0, Math.min(100, v))}%;background:${color}"></div></div>`;
 const face = (mood: number) => (mood >= 65 ? '😀' : mood >= 40 ? '😐' : '🙁');
+const costText = (cost: Buildable['cost']) =>
+  Object.keys(cost)
+    .map((t) => `${cost[t]} ${ITEMS[t].name.toLowerCase()}`)
+    .join(', ');
 
 export interface HudHooks {
   save(): Promise<void>;
@@ -44,6 +119,8 @@ export class Hud {
   private lastSlow = 0;
   private overShown = false;
   private cardHtml = '';
+  private onlyRole = false;
+  private queueCmd = false;
 
   constructor(
     private game: Game,
@@ -83,59 +160,83 @@ export class Hud {
     return { label, icon, hint, run: () => this.setTool(t), active: () => sameTool(ui.tool, t) };
   }
 
-  private pages(): Record<string, MenuItem[]> {
-    const back: MenuItem = { label: '←', run: () => this.showPage('main'), back: true };
+  private buildItems(filter: (b: Buildable) => boolean, floors = false): MenuItem[] {
+    const list: Buildable[] = floors ? Object.values(FLOORS) : STRUCT_LIST.filter(filter);
+    return list.map((b) =>
+      this.tool(b.name, BUILD_ICON[b.key] ?? '🏠', { kind: 'build', struct: floors ? FLOOR_BASE + b.id : b.id }, costText(b.cost)),
+    );
+  }
+
+  private pages(): Record<string, { parent: string | null; items: MenuItem[] }> {
     const g = this.game;
+    const sub = (title: string, icon: string, page: string): MenuItem => ({ label: title, icon, run: () => this.showPage(page) });
+    const back = (to: string): MenuItem => ({ label: '←', run: () => this.showPage(to), back: true });
     return {
-      main: [
-        { label: 'Pedidos', icon: '📋', run: () => this.showPage('orders') },
-        { label: 'Construir', icon: '🔨', run: () => this.showPage('build') },
-        { label: 'Zonas', icon: '🗺️', run: () => this.showPage('zones') },
-        { label: 'Colônia', icon: '🏠', run: () => this.openColony() },
-        { label: 'Militares', icon: '⚔️', run: () => this.showPage('military') },
-        { label: 'Missão', icon: '🎯', run: () => this.openMission() },
-      ],
-      orders: [
-        back,
-        this.tool('Cortar', '🪓', { kind: 'chop' }, 'árvores'),
-        this.tool('Minerar', '⛏️', { kind: 'mine' }, 'pedra'),
-        this.tool('Cancelar', '❌', { kind: 'cancel' }, 'ordens e obras'),
-      ],
-      build: [
-        back,
-        ...[1, 2, 3].map((k) =>
-          this.tool(
-            STRUCTS[k].name,
-            ['', '🧱', '🛏️', '🔥'][k],
-            { kind: 'build', struct: k },
-            Object.entries(STRUCTS[k].cost)
-              .map(([t, n]) => `${n} ${ITEM_INFO[t as keyof typeof ITEM_INFO].name.toLowerCase()}`)
-              .join(', '),
-          ),
-        ),
-      ],
-      zones: [
-        back,
-        this.tool('Estoque', '📦', { kind: 'zone', what: 'stock', crop: 0 }),
-        {
-          label: 'Fazenda',
-          icon: '🌾',
-          run: () => this.openCropPicker(),
-          active: () => ui.tool?.kind === 'zone' && ui.tool.what === 'farm',
-        },
-        this.tool('Apagar', '🧽', { kind: 'zone', what: 'erase', crop: 0 }),
-      ],
-      military: [
-        back,
-        {
-          label: () => (g.squad.drafted ? 'Dispensar' : 'Convocar'),
-          icon: '📯',
-          run: () => g.setDrafted(!g.squad.drafted),
-          active: () => g.squad.drafted,
-        },
-        this.tool('Ponto', '🚩', { kind: 'rally' }, 'tocar no mapa'),
-        { label: 'Esquadrão', icon: '🛡️', run: () => this.openSquad() },
-      ],
+      main: {
+        parent: null,
+        items: [
+          sub('Pedidos', '📋', 'orders'),
+          sub('Construir', '🔨', 'build'),
+          sub('Zonas', '🗺️', 'zones'),
+          { label: 'Colônia', icon: '🏠', run: () => this.openColony() },
+          sub('Militares', '⚔️', 'military'),
+          { label: 'Missão', icon: '🎯', run: () => this.openMission() },
+        ],
+      },
+      orders: {
+        parent: 'main',
+        items: [
+          back('main'),
+          this.tool('Cortar', '🪓', { kind: 'chop' }, 'árvores'),
+          this.tool('Minerar', '⛏️', { kind: 'mine' }, 'pedra e minérios'),
+          this.tool('Pescar', '🎣', { kind: 'fish' }, 'margem da água'),
+          this.tool('Cancelar', '❌', { kind: 'cancel' }, 'ordens e obras'),
+        ],
+      },
+      build: {
+        parent: 'main',
+        items: [
+          back('main'),
+          sub('Paredes', '🧱', 'b-wall'),
+          sub('Pisos', '🟫', 'b-floor'),
+          sub('Móveis', '🛏️', 'b-furniture'),
+          sub('Decoração', '🪴', 'b-deco'),
+          sub('Bancadas', '🛠️', 'b-station'),
+        ],
+      },
+      'b-wall': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'wall')] },
+      'b-floor': { parent: 'build', items: [back('build'), ...this.buildItems(() => true, true)] },
+      'b-furniture': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'furniture')] },
+      'b-deco': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'deco')] },
+      'b-station': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'station')] },
+      zones: {
+        parent: 'main',
+        items: [
+          back('main'),
+          this.tool('Estoque', '📦', { kind: 'zone', what: 'stock', crop: 0 }),
+          {
+            label: 'Fazenda',
+            icon: '🌾',
+            run: () => this.openCropPicker(),
+            active: () => ui.tool?.kind === 'zone' && ui.tool.what === 'farm',
+          },
+          this.tool('Apagar', '🧽', { kind: 'zone', what: 'erase', crop: 0 }),
+        ],
+      },
+      military: {
+        parent: 'main',
+        items: [
+          back('main'),
+          {
+            label: () => (g.squad.drafted ? 'Dispensar' : 'Convocar'),
+            icon: '📯',
+            run: () => g.setDrafted(!g.squad.drafted),
+            active: () => g.squad.drafted,
+          },
+          this.tool('Ponto', '🚩', { kind: 'rally' }, 'tocar no mapa'),
+          { label: 'Esquadrão', icon: '🛡️', run: () => this.openSquad() },
+        ],
+      },
     };
   }
 
@@ -143,8 +244,9 @@ export class Hud {
     this.setTool(null);
     const menu = $('menu');
     menu.innerHTML = '';
+    menu.scrollTop = 0;
     this.items = [];
-    for (const item of this.pages()[name]) {
+    for (const item of this.pages()[name].items) {
       const el = document.createElement('button');
       if (item.back) el.classList.add('back');
       el.addEventListener('click', item.run);
@@ -167,9 +269,19 @@ export class Hud {
   setTool(t: Tool | null): void {
     ui.tool = t;
     ui.drag = null;
-    const banner = $('banner');
-    banner.classList.toggle('show', !!t);
+    ui.commandFor = null;
+    $('banner').classList.toggle('show', !!t);
     if (t) $('banner-text').textContent = `${toolLabel(t)}: ${t.kind === 'rally' ? 'toque no mapa' : 'arraste sobre o mapa'}`;
+  }
+
+  /** Próximo toque no mapa escolhe o alvo da ordem para este colono. */
+  private startCommandMode(id: number): void {
+    const c = this.game.colonists.find((k) => k.id === id);
+    if (!c) return;
+    this.setTool(null);
+    ui.commandFor = id;
+    $('banner').classList.add('show');
+    $('banner-text').textContent = `Comandar ${c.name}: toque no alvo (item, árvore, obra, bancada, chão…)`;
   }
 
   toast(msg: string): void {
@@ -183,7 +295,17 @@ export class Hud {
   // ------------------------------------------------------------ toques no mapa
 
   tap(tx: number, ty: number): void {
-    const sel = inspectAt(this.game, tx, ty);
+    const g = this.game;
+    if (ui.commandFor !== null) {
+      const id = ui.commandFor;
+      this.setTool(null);
+      if (g.world.inBounds(tx, ty)) {
+        this.hooks.ping(tx, ty, '#ffe27a');
+        this.openCommandOptions(id, g.world.index(tx, ty));
+      }
+      return;
+    }
+    const sel = inspectAt(g, tx, ty);
     ui.sel = sel;
     this.hooks.ping(tx, ty, sel?.type === 'enemy' ? '#ff5a5a' : '#ffffff');
   }
@@ -194,6 +316,12 @@ export class Hud {
     if (!sel) return;
     const idx = sel.type === 'tile' ? sel.idx : -1;
     const w = g.world;
+    const one = (): { x0: number; y0: number; x1: number; y1: number } => ({
+      x0: idx % w.width,
+      y0: Math.floor(idx / w.width),
+      x1: idx % w.width,
+      y1: Math.floor(idx / w.width),
+    });
     switch (act) {
       case 'cancelBp':
         g.cancelBlueprint(idx);
@@ -203,26 +331,45 @@ export class Hud {
         g.demolish(idx);
         this.toast('Estrutura demolida. Materiais devolvidos.');
         break;
+      case 'removeFloor':
+        g.removeFloor(idx);
+        this.toast('Piso removido. Materiais devolvidos.');
+        break;
       case 'cancelDes':
         g.cancelDesignation(idx);
         this.toast('Ordem cancelada');
         break;
       case 'markChop':
-        g.designate('chop', { x0: idx % w.width, y0: Math.floor(idx / w.width), x1: idx % w.width, y1: Math.floor(idx / w.width) });
+        g.designate('chop', one());
         this.toast('Marcada para cortar');
         break;
       case 'markMine':
-        g.designate('mine', { x0: idx % w.width, y0: Math.floor(idx / w.width), x1: idx % w.width, y1: Math.floor(idx / w.width) });
+        g.designate('mine', one());
         this.toast('Marcada para minerar');
         break;
+      case 'markFish':
+        this.toast(g.designate('fish', one()) ? 'Ponto de pesca marcado' : 'Sem margem acessível aqui');
+        break;
       case 'eraseZone':
-        g.paintZone('erase', 0, { x0: idx % w.width, y0: Math.floor(idx / w.width), x1: idx % w.width, y1: Math.floor(idx / w.width) });
+        g.paintZone('erase', 0, one());
         this.toast('Zona apagada');
+        break;
+      case 'bills':
+        this.openBills(idx);
+        break;
+      case 'send':
+        this.openChooseColonist(idx);
+        break;
+      case 'command':
+        if (sel.type === 'colonist') this.startCommandMode(sel.id);
+        break;
+      case 'work':
+        if (sel.type === 'colonist') this.openWork(sel.id);
         break;
       case 'cancelTask':
         if (sel.type === 'colonist') {
           g.cancelColonistTask(sel.id);
-          this.toast('Tarefa cancelada');
+          this.toast('Tarefa e ordens canceladas');
         }
         break;
       case 'toggleSquad':
@@ -258,8 +405,11 @@ export class Hud {
     if (!this.modalRender) return;
     const html = this.modalRender();
     if (force || html !== this.modalHtml) {
+      const body = $('modal-body');
+      const top = body.parentElement?.scrollTop ?? 0;
       this.modalHtml = html;
-      $('modal-body').innerHTML = html;
+      body.innerHTML = html;
+      if (body.parentElement) body.parentElement.scrollTop = top;
     }
   }
 
@@ -268,8 +418,8 @@ export class Hud {
       () =>
         `<h2>Escolha a cultura</h2><div class="grid3">${Object.entries(CROPS)
           .map(([k, c]) => {
-            const days = Math.round(c.grow / TICKS_PER_MONTH * 10) / 10;
-            return `<button class="big" data-act="crop" data-crop="${k}">${c.name}<small>${days} mês · rende ${c.yield}</small></button>`;
+            const days = Math.round((c.grow / 2400) * 10) / 10;
+            return `<button class="big" data-act="crop" data-crop="${k}">${c.name}<small>${days} dia(s) · rende ${c.yield}× ${ITEMS[c.item].name.toLowerCase()}</small></button>`;
           })
           .join('')}</div><p class="hint">Só se planta na primavera e no verão. No inverno nada cresce.</p>`,
       {
@@ -280,6 +430,155 @@ export class Hud {
       },
     );
   }
+
+  // ---- produção em bancadas
+
+  private openBills(idx: number): void {
+    const g = this.game;
+    const render = (): string => {
+      const kind = g.world.structure[idx];
+      if (!kind) return '<h2>Bancada removida</h2>';
+      const bills = g.bills.get(idx) ?? [];
+      const rows = bills
+        .map((b) => {
+          const rec = RECIPE_BY_ID[b.recipe];
+          const ok = hasIngredients(g, rec);
+          const mode = (m: string, label: string) =>
+            `<button class="chip ${b.mode === m ? 'on' : ''}" data-act="bmode" data-id="${b.id}" data-mode="${m}">${label}</button>`;
+          return `<div class="bill ${b.paused ? 'paused' : ''}">
+            <div class="bh"><b>${recipeTitle(rec)}</b><button data-act="bdel" data-id="${b.id}">✕</button></div>
+            <div class="bm">${mode('count', 'Fazer')}${mode('until', 'Manter')}${mode('forever', 'Sempre')}
+              ${b.mode === 'forever' ? '' : `<button data-act="bdec" data-id="${b.id}">−</button><b>${b.amount}</b><button data-act="binc" data-id="${b.id}">+</button>`}
+              <button data-act="bpause" data-id="${b.id}">${b.paused ? '▶' : '⏸'}</button></div>
+            <small class="${ok ? '' : 'lack'}">${ok ? 'Pronta' : 'Faltam ingredientes'} · usa ${recipeCost(rec)} · feitos ${b.done}</small>
+          </div>`;
+        })
+        .join('');
+      return `<h2>${buildable(kind).name}</h2>
+        <p class="hint">Cada produção é executada por um colono com o trabalho da bancada ligado. "Fazer N" produz N vezes; "Manter N" produz enquanto houver menos de N em estoque.</p>
+        ${rows || '<p class="hint">Nenhuma produção ainda.</p>'}
+        <button class="big" data-act="badd">+ Nova produção</button>`;
+    };
+    const find = (d: DOMStringMap) => g.bills.get(idx)?.find((b) => b.id === Number(d.id));
+    this.openModal(render, {
+      badd: () => this.openRecipes(idx),
+      bdel: (d) => g.removeBill(idx, Number(d.id)),
+      bpause: (d) => {
+        const b = find(d);
+        if (b) g.updateBill(idx, b.id, { paused: !b.paused });
+      },
+      bmode: (d) => {
+        const b = find(d);
+        if (b) g.updateBill(idx, b.id, { mode: d.mode as 'count' | 'until' | 'forever' });
+      },
+      binc: (d) => {
+        const b = find(d);
+        if (b) g.updateBill(idx, b.id, { amount: b.amount + (b.amount >= 10 ? 5 : 1) });
+      },
+      bdec: (d) => {
+        const b = find(d);
+        if (b) g.updateBill(idx, b.id, { amount: b.amount - (b.amount > 10 ? 5 : 1) });
+      },
+    });
+  }
+
+  private openRecipes(idx: number): void {
+    const g = this.game;
+    const kind = g.world.structure[idx];
+    this.openModal(
+      () =>
+        `<h2>Nova produção · ${buildable(kind).name}</h2><div class="recs">${recipesFor(kind)
+          .map((r) => {
+            const cost = Object.keys(r.in)
+              .map((t) => `<span class="${g.countItem(t) >= (r.in[t] ?? 0) ? '' : 'lack'}">${r.in[t]} ${ITEMS[t].name.toLowerCase()} (${g.countItem(t)})</span>`)
+              .join(', ');
+            return `<button class="rec" data-act="radd" data-rid="${r.id}"><b>${recipeTitle(r)}</b><small>${cost} · ${(r.work / 10).toFixed(0)}s</small></button>`;
+          })
+          .join('')}</div><button class="big" data-act="back">Voltar</button>`,
+      {
+        radd: (d) => {
+          g.addBill(idx, d.rid!);
+          this.openBills(idx);
+        },
+        back: () => this.openBills(idx),
+      },
+    );
+  }
+
+  // ---- funções e ordens para colonos
+
+  private openWork(id: number): void {
+    const g = this.game;
+    this.openModal(
+      () => {
+        const c = g.colonists.find((k) => k.id === id);
+        if (!c) return '<h2>Colono não encontrado</h2>';
+        const chip = (on: boolean, act: string, data: string, label: string) =>
+          `<button class="chip ${on ? 'on' : ''}" data-act="${act}" ${data}>${label}</button>`;
+        const eff = efficiency(c);
+        const rows = WORK_TYPES.map((w) => {
+          const cells = [0, 1, 2, 3]
+            .map((p) => chip(c.work[w] === p, 'pr', `data-w="${w}" data-p="${p}"`, p === 0 ? 'Off' : String(p)))
+            .join('');
+          return `<div class="wrow"><span>${WORK_ICON[w]} ${WORK_NAME[w]}</span><div>${cells}</div></div>`;
+        }).join('');
+        return `<h2>${c.name} · ${ROLE_ICON[c.role]} ${ROLE_NAME[c.role]}</h2>
+          <p class="hint">Desempenho atual: ${Math.round(eff.mult * 100)}%${eff.notes.length ? ' (' + eff.notes.map(([l]) => l).join(', ') + ')' : ''}.</p>
+          <div class="sec">Função fixa</div>
+          <div class="chips">${ROLES.map((r) => chip(c.role === r, 'role', `data-role="${r}"`, `${ROLE_ICON[r]} ${ROLE_NAME[r]}`)).join('')}</div>
+          <div class="chips">${chip(this.onlyRole, 'only', '', this.onlyRole ? '✔ Só essa função (desliga o resto)' : 'Só essa função (desliga o resto)')}</div>
+          <div class="sec">Prioridade de cada trabalho (1 = mais importante, Off = nunca faz)</div>
+          ${rows}
+          <div class="sec">Foco temporário (só faz este tipo de trabalho)</div>
+          <div class="chips">${chip(c.focus === null, 'focus', 'data-w=""', 'Nenhum')}${WORK_TYPES.map((w) => chip(c.focus === w, 'focus', `data-w="${w}"`, `${WORK_ICON[w]} ${WORK_NAME[w]}`)).join('')}</div>`;
+      },
+      {
+        role: (d) => g.setRole(id, d.role as Role, this.onlyRole),
+        only: () => (this.onlyRole = !this.onlyRole),
+        pr: (d) => g.setWorkPriority(id, d.w as WorkType, Number(d.p)),
+        focus: (d) => g.setFocus(id, d.w ? (d.w as WorkType) : null),
+      },
+    );
+  }
+
+  private openChooseColonist(idx: number): void {
+    const g = this.game;
+    this.openModal(
+      () =>
+        `<h2>Qual colono?</h2><div class="units">${g.colonists
+          .map(
+            (c) => `<button class="unit" data-act="pick" data-id="${c.id}"><b>${ROLE_ICON[c.role]} ${c.name}</b><small>${taskLabel(c)} · ${Math.round(efficiency(c).mult * 100)}%</small></button>`,
+          )
+          .join('')}</div>`,
+      { pick: (d) => this.openCommandOptions(Number(d.id), idx) },
+    );
+  }
+
+  private openCommandOptions(colId: number, idx: number): void {
+    const g = this.game;
+    const c = g.colonists.find((k) => k.id === colId);
+    if (!c) return;
+    const options = commandOptions(g, c, idx);
+    this.openModal(
+      () => `<h2>Ordem para ${c.name}</h2>
+        ${options.length ? '' : '<p class="hint">Nada a fazer aí.</p>'}
+        <div class="recs">${options.map((o, i) => `<button class="rec" data-act="opt" data-i="${i}"><b>${o.label}</b></button>`).join('')}</div>
+        <div class="chips"><button class="chip ${this.queueCmd ? 'on' : ''}" data-act="queue">${this.queueCmd ? '✔ ' : ''}Adicionar à fila (em vez de substituir)</button></div>`,
+      {
+        queue: () => (this.queueCmd = !this.queueCmd),
+        opt: (d) => {
+          const o = options[Number(d.i)];
+          if (!o) return;
+          issueCommand(g, c, o.cmd, this.queueCmd);
+          this.closeModal();
+          this.toast(`${c.name}: ordem recebida`);
+          ui.sel = { type: 'colonist', id: c.id };
+        },
+      },
+    );
+  }
+
+  // ---- colônia
 
   private openColony(): void {
     const acts: Record<string, (d: DOMStringMap) => void> = {
@@ -316,23 +615,28 @@ export class Hud {
         row('Mortes de colonos', String(g.stats.deaths)) +
         row('Inimigos mortos', String(g.stats.kills)) +
         row('Níveis alcançados', String(g.mission.level)) +
-        row('Tempo gasto', `${(g.tick / (TICKS_PER_MONTH * 12)).toFixed(1)} anos`) +
+        row('Tempo gasto', `${dayNumber(g.tick)} dia(s)`) +
         `<p class="hint">Novos colonos chegam quando há camas livres.</p>`;
     } else if (this.tab === 'stock') {
       const counts = g.countAll();
-      body = `<div class="grid3">${ITEM_ORDER.map(
-        (t) => `<div class="stat"><span>${ITEM_INFO[t].name}</span><b>${counts[t]}</b></div>`,
-      ).join('')}</div><p class="hint">Inclui itens soltos e em zonas de estoque.</p>`;
+      const groups = CAT_ORDER.map((cat) => {
+        const entries = Object.keys(ITEMS).filter((t) => ITEMS[t].cat === cat && (counts[t] ?? 0) > 0);
+        if (!entries.length) return '';
+        return `<div class="sec">${CAT_NAME[cat]}</div><div class="grid3">${entries
+          .map((t) => `<div class="stat"><span>${ITEMS[t].name}</span><b>${counts[t]}</b></div>`)
+          .join('')}</div>`;
+      }).join('');
+      body = (groups || '<p class="hint">Nada em estoque.</p>') + '<p class="hint">Inclui itens soltos e em zonas de estoque.</p>';
     } else if (this.tab === 'units') {
       body = `<div class="units">${g.colonists
         .map(
           (c) => `<div class="unit" data-act="focus" data-id="${c.id}">
-            <div class="uh"><b>${c.name}</b><span>${face(c.mood)}</span></div>
-            <small>${ROLE_NAME[c.role]} · ${taskLabel(c)}</small>
+            <div class="uh"><b>${ROLE_ICON[c.role]} ${c.name}</b><span>${face(c.mood)}</span></div>
+            <small>${ROLE_NAME[c.role]} · ${taskLabel(c)} · ${Math.round(efficiency(c).mult * 100)}%</small>
             ${bar(c.hp, '#e44')}${bar(c.hunger, '#e8a030')}${bar(c.energy, '#5ac8fa')}
           </div>`,
         )
-        .join('')}</div><p class="hint">Vida, fome e energia. Toque para focar na câmera.</p>`;
+        .join('')}</div><p class="hint">Vida, fome e energia. Toque para selecionar e comandar.</p>`;
     } else {
       body = this.chartHtml();
     }
@@ -367,7 +671,7 @@ export class Hud {
         <div class="row"><span>≥ ${t} Lingote de ferro</span><b>${Math.min(have, t)}/${t}</b></div>
         ${bar((have / t) * 100, '#5ac8fa')}
         <small>[SEM LIMITE DE TEMPO] · Nível ${g.mission.level + 1}</small>
-        <p class="hint">1) Construa uma Fornalha. 2) Minere pedras com pontos laranja para obter minério. 3) Cada lingote usa 2 minérios e 1 madeira. Os lingotes são entregues automaticamente.</p>`;
+        <p class="hint">1) Construa uma Fornalha. 2) Minere pedras com pontos laranja (ferro) e pretos (carvão). 3) Em Produção, peça lingotes: com madeira, carvão ou carvão vegetal. Os lingotes são entregues automaticamente.</p>`;
     });
   }
 
@@ -376,7 +680,7 @@ export class Hud {
       () =>
         `<h2>Últimos eventos</h2><div class="events">${[...this.game.events]
           .reverse()
-          .map((e) => `<div class="ev ${e.kind}"><span>${formatDate(e.tick)}</span> ${e.text}</div>`)
+          .map((e) => `<div class="ev ${e.kind}"><span>Dia ${dayNumber(e.tick)}</span> ${e.text}</div>`)
           .join('')}</div>`,
     );
   }
@@ -392,7 +696,7 @@ export class Hud {
           )
           .join('')}</div>
           <button class="big" data-act="draft">${g.squad.drafted ? 'Dispensar esquadrão' : 'Convocar esquadrão'}</button>
-          <p class="hint">Convocados vão até o ponto marcado (Militares → Ponto) e atacam invasores num raio maior. O esquadrão causa mais dano.</p>`,
+          <p class="hint">Convocados vão até o ponto marcado (Militares → Ponto) e atacam invasores num raio maior. Forje armas, escudos e armaduras para eles.</p>`,
       {
         squad: (d) => g.toggleSquadMember(Number(d.id)),
         draft: () => g.setDrafted(!g.squad.drafted),
@@ -427,14 +731,16 @@ export class Hud {
   openHelp(): void {
     this.openModal(
       () => `<h2>Como jogar</h2><ol class="help">
-        <li><b>Arraste</b> o mapa com um dedo; use <b>pinça</b> para zoom.</li>
-        <li><b>Zonas → Estoque</b>: marque uma área para guardar recursos.</li>
-        <li><b>Pedidos → Cortar / Minerar</b>: arraste sobre árvores ou pedra. Os colonos trabalham sozinhos.</li>
-        <li><b>Zonas → Fazenda</b>: escolha a cultura e marque o terreno. Planta na primavera e no verão.</li>
-        <li><b>Construir</b>: camas (colonos dormem melhor e novos chegam), paredes e fornalha.</li>
-        <li><b>Missão</b>: funda lingotes de ferro na fornalha para subir de nível.</li>
-        <li>Invasores atacam de tempos em tempos. Use <b>Militares</b> para convocar o esquadrão.</li>
-        <li>Com uma ferramenta ativa, use <b>dois dedos</b> para mover a câmera.</li></ol>`,
+        <li><b>Arraste</b> o mapa com um dedo; use <b>pinça</b> para zoom. Com uma ferramenta ativa, use <b>dois dedos</b> para mover a câmera.</li>
+        <li><b>Zonas → Estoque</b> guarda recursos; <b>Zonas → Fazenda</b> planta (10 culturas, só na primavera/verão).</li>
+        <li><b>Pedidos</b>: cortar, minerar e pescar. Pedras com pontos laranja dão ferro; pretos, carvão.</li>
+        <li><b>Construir</b>: paredes, pisos, móveis, decoração e <b>bancadas</b>. Colonos levam os materiais até a obra.</li>
+        <li><b>Toque numa bancada → Produção</b> para pedir itens: ferramentas, armas, armaduras, roupas, comidas, café, cerveja…</li>
+        <li>Há várias receitas para o mesmo item (ex.: lingotes com madeira, carvão ou carvão vegetal).</li>
+        <li><b>Toque num colono</b>: ⚙️ Funções define o que cada um faz; 🎯 Comandar manda fazer algo específico.</li>
+        <li>O colono só dorme quando a energia zera, e só acorda cheio. <b>Café</b> recupera energia sem dormir.</li>
+        <li>Fome, energia, humor e ferimentos mudam o desempenho. Equipamentos aceleram o trabalho e se desgastam.</li>
+        <li>Invasores atacam (e quebram paredes). Use <b>Militares</b> e equipe seus soldados.</li></ol>`,
     );
   }
 
@@ -442,7 +748,7 @@ export class Hud {
 
   update(now: number): void {
     const g = this.game;
-    $('date').textContent = `${isNight(g.tick) ? '🌙' : '☀️'} ${formatClock(g.tick)}  ${formatDate(g.tick)}`;
+    $('date').textContent = `${isNight(g.tick) ? '🌙' : '☀️'} ${formatClock(g.tick)} · Dia ${dayNumber(g.tick)}`;
     document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((b) =>
       b.classList.toggle('active', Number(b.dataset.speed) === g.speed),
     );
@@ -464,7 +770,7 @@ export class Hud {
     if (g.gameOver && !this.overShown) {
       this.overShown = true;
       this.openModal(
-        () => `<h2>Fim de jogo</h2><p class="hint">Todos os colonos morreram após ${(g.tick / (TICKS_PER_MONTH * 12)).toFixed(1)} anos.</p>
+        () => `<h2>Fim de jogo</h2><p class="hint">Todos os colonos morreram após ${(g.tick / TICKS_PER_MONTH).toFixed(1)} meses.</p>
           <button class="big danger" data-act="again">Novo jogo</button>`,
         { again: () => this.hooks.newGame() },
       );
@@ -489,3 +795,5 @@ export class Hud {
     }
   }
 }
+
+export type { ItemType };
