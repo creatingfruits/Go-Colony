@@ -19,6 +19,22 @@ export const PAL = {
   pineLight: '#46a04a',
   skin: '#f0c8a0',
   pants: '#4a4e69',
+  ore: '#e08a3a',
+  ingot: '#b9d4e6',
+  ingotDark: '#7d9bb3',
+  wood: '#a8743c',
+  woodDark: '#7a5128',
+  woodLight: '#c99a5a',
+  bed: '#9c3f3f',
+  pillow: '#ecebe4',
+  fire: '#ff9a2e',
+  fireLight: '#ffe066',
+  carrot: '#e8802a',
+  potato: '#a8793a',
+  wheat: '#d8b84a',
+  enemy: '#b03030',
+  enemyDark: '#5a1a1a',
+  enemySkin: '#8fb070',
 } as const;
 
 export const HAIR = ['#3b2a20', '#7a4a22', '#d8b04a', '#1d1d24', '#a33a2a'] as const;

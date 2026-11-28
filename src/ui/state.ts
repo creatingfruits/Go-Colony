@@ -1,0 +1,73 @@
+import { CROPS, STRUCTS } from '../data/defs';
+import { isPlantingSeason, type Game, type Rect } from '../sim/game';
+
+export type Tool =
+  | { kind: 'chop' | 'mine' | 'cancel' | 'rally' }
+  | { kind: 'zone'; what: 'stock' | 'farm' | 'erase'; crop: number }
+  | { kind: 'build'; struct: number };
+
+/** Estado de interface compartilhado entre input, HUD e renderer. */
+export const ui = {
+  tool: null as Tool | null,
+  drag: null as Rect | null,
+  selected: null as number | null,
+};
+
+export function sameTool(a: Tool | null, b: Tool): boolean {
+  if (!a || a.kind !== b.kind) return false;
+  if (a.kind === 'zone' && b.kind === 'zone') return a.what === b.what && (a.what !== 'farm' || a.crop === b.crop);
+  if (a.kind === 'build' && b.kind === 'build') return a.struct === b.struct;
+  return true;
+}
+
+export function toolLabel(t: Tool): string {
+  switch (t.kind) {
+    case 'chop':
+      return 'Cortar árvores';
+    case 'mine':
+      return 'Minerar pedra';
+    case 'cancel':
+      return 'Cancelar ordens e projetos';
+    case 'rally':
+      return 'Marcar ponto do esquadrão';
+    case 'build':
+      return `Construir: ${STRUCTS[t.struct].name}`;
+    case 'zone':
+      if (t.what === 'stock') return 'Zona de estoque';
+      if (t.what === 'farm') return `Fazenda: ${CROPS[t.crop].name}`;
+      return 'Apagar zona';
+  }
+}
+
+/** Aplica a ferramenta ao retângulo e devolve uma mensagem para o jogador. */
+export function applyTool(game: Game, tool: Tool, rect: Rect): string {
+  switch (tool.kind) {
+    case 'chop': {
+      const n = game.designate('chop', rect);
+      return n ? `${n} árvore(s) marcada(s)` : 'Nenhuma árvore na área';
+    }
+    case 'mine': {
+      const n = game.designate('mine', rect);
+      return n ? `${n} bloco(s) de pedra marcado(s)` : 'Nenhuma pedra na área';
+    }
+    case 'cancel': {
+      const n = game.designate('cancel', rect);
+      return n ? `${n} ordem(ns) cancelada(s)` : 'Nada para cancelar';
+    }
+    case 'rally':
+      game.setRally(rect.x1, rect.y1);
+      return game.squad.drafted ? 'Esquadrão a caminho' : 'Ponto marcado. Convoque o esquadrão.';
+    case 'build': {
+      const r = game.placeBlueprint(tool.struct, rect);
+      if (r.lacking) return r.placed ? `Faltam materiais (${r.placed} projeto(s) criado(s))` : 'Faltam materiais';
+      return r.placed ? `${r.placed} projeto(s) criado(s)` : 'Local inválido';
+    }
+    case 'zone': {
+      const n = game.paintZone(tool.what, tool.crop, rect);
+      if (tool.what === 'farm' && n && !isPlantingSeason(game.tick)) {
+        return 'Fazenda criada, mas só se planta na primavera e no verão';
+      }
+      return n ? `${n} tile(s) alterado(s)` : 'Nada alterado';
+    }
+  }
+}

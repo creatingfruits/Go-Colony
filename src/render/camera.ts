@@ -30,6 +30,14 @@ export class Camera {
     this.clamp(viewW, viewH);
   }
 
+  /** Tile sob um ponto da tela (pode ficar fora do mapa; as ferramentas recortam). */
+  tileAt(sx: number, sy: number): { x: number; y: number } {
+    return {
+      x: Math.floor((this.x + sx / this.zoom) / TILE),
+      y: Math.floor((this.y + sy / this.zoom) / TILE),
+    };
+  }
+
   /** Muda o zoom mantendo fixo o ponto da tela (sx, sy). */
   zoomAt(sx: number, sy: number, newZoom: number): void {
     const wx = this.x + sx / this.zoom;

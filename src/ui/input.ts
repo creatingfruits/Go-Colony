@@ -1,9 +1,23 @@
 import type { Camera } from '../render/camera';
+import type { Rect } from '../sim/game';
 
-/** Pan com 1 dedo, pinch-zoom com 2 dedos e roda do mouse (para testes no desktop). */
-export function attachInput(canvas: HTMLCanvasElement, camera: Camera): void {
+export interface InputHooks {
+  /** Há uma ferramenta de área ativa? Então 1 dedo desenha o retângulo. */
+  toolActive(): boolean;
+  onDrag(rect: Rect | null): void;
+  onRect(rect: Rect): void;
+  onTap(tx: number, ty: number): void;
+}
+
+/**
+ * Sem ferramenta: 1 dedo arrasta a câmera. Com ferramenta: 1 dedo desenha a área
+ * e 2 dedos movem/dão zoom. Roda do mouse dá zoom (para testes no desktop).
+ */
+export function attachInput(canvas: HTMLCanvasElement, camera: Camera, hooks: InputHooks): void {
   const pointers = new Map<number, { x: number; y: number }>();
   let pinchDist = 0;
+  let dragStart: { x: number; y: number } | null = null;
+  let tap: { x: number; y: number; moved: boolean } | null = null;
 
   const dist = () => {
     const [a, b] = [...pointers.values()];
@@ -17,17 +31,33 @@ export function attachInput(canvas: HTMLCanvasElement, camera: Camera): void {
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 2) pinchDist = dist();
+    if (pointers.size === 1) {
+      if (hooks.toolActive()) {
+        dragStart = camera.tileAt(e.clientX, e.clientY);
+        hooks.onDrag({ x0: dragStart.x, y0: dragStart.y, x1: dragStart.x, y1: dragStart.y });
+      } else {
+        tap = { x: e.clientX, y: e.clientY, moved: false };
+      }
+    } else if (pointers.size === 2) {
+      dragStart = null;
+      tap = null;
+      hooks.onDrag(null);
+      pinchDist = dist();
+    }
   });
 
   canvas.addEventListener('pointermove', (e) => {
     const p = pointers.get(e.pointerId);
     if (!p) return;
-    const dx = e.clientX - p.x;
-    const dy = e.clientY - p.y;
     if (pointers.size === 1) {
-      camera.x -= dx / camera.zoom;
-      camera.y -= dy / camera.zoom;
+      if (dragStart) {
+        const t = camera.tileAt(e.clientX, e.clientY);
+        hooks.onDrag({ x0: dragStart.x, y0: dragStart.y, x1: t.x, y1: t.y });
+      } else {
+        camera.x -= (e.clientX - p.x) / camera.zoom;
+        camera.y -= (e.clientY - p.y) / camera.zoom;
+        if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap.moved = true;
+      }
       p.x = e.clientX;
       p.y = e.clientY;
     } else if (pointers.size === 2) {
@@ -43,12 +73,27 @@ export function attachInput(canvas: HTMLCanvasElement, camera: Camera): void {
     }
   });
 
-  const end = (e: PointerEvent) => {
+  const end = (e: PointerEvent, cancelled: boolean) => {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    if (pointers.size === 1 && !cancelled) {
+      if (dragStart) {
+        const t = camera.tileAt(e.clientX, e.clientY);
+        hooks.onRect({ x0: dragStart.x, y0: dragStart.y, x1: t.x, y1: t.y });
+        hooks.onDrag(null);
+      } else if (tap && !tap.moved) {
+        const t = camera.tileAt(e.clientX, e.clientY);
+        hooks.onTap(t.x, t.y);
+      }
+    }
+    if (pointers.size === 1) hooks.onDrag(null);
     pointers.delete(e.pointerId);
     pinchDist = 0;
+    dragStart = null;
+    tap = null;
   };
-  canvas.addEventListener('pointerup', end);
-  canvas.addEventListener('pointercancel', end);
+  canvas.addEventListener('pointerup', (e) => end(e, false));
+  canvas.addEventListener('pointercancel', (e) => end(e, true));
 
   canvas.addEventListener(
     'wheel',

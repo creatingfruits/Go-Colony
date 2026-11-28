@@ -6,6 +6,19 @@ export type TileType = (typeof Tile)[keyof typeof Tile];
 export class World {
   readonly tiles: Uint8Array;
   readonly trees: Uint8Array;
+  /** 1 = pedra com minério. */
+  readonly ore: Uint8Array;
+  /** Struct: 0 nada, 1 parede, 2 cama, 3 fornalha. */
+  readonly structure: Uint8Array;
+  /** Ordem do jogador: 0 nada, 1 cortar, 2 minerar. */
+  readonly designation: Uint8Array;
+  /** Zona: 0 nenhuma, 1 estoque, 2 fazenda. */
+  readonly zone: Uint8Array;
+  /** Cultura desejada em tiles de fazenda (índice de CROPS). */
+  readonly zoneCrop: Uint8Array;
+  /** Cultura plantada (índice de CROPS, 0 = vazio). */
+  readonly crop: Uint8Array;
+  readonly growth: Uint16Array;
 
   constructor(
     readonly width: number,
@@ -13,6 +26,13 @@ export class World {
   ) {
     this.tiles = new Uint8Array(width * height);
     this.trees = new Uint8Array(width * height);
+    this.ore = new Uint8Array(width * height);
+    this.structure = new Uint8Array(width * height);
+    this.designation = new Uint8Array(width * height);
+    this.zone = new Uint8Array(width * height);
+    this.zoneCrop = new Uint8Array(width * height);
+    this.crop = new Uint8Array(width * height);
+    this.growth = new Uint16Array(width * height);
   }
 
   index(x: number, y: number): number {
@@ -27,7 +47,8 @@ export class World {
     if (!this.inBounds(x, y)) return false;
     const i = this.index(x, y);
     const t = this.tiles[i];
-    return t !== Tile.Water && t !== Tile.Stone && this.trees[i] === 0;
+    const s = this.structure[i];
+    return t !== Tile.Water && t !== Tile.Stone && this.trees[i] === 0 && s !== 1 && s !== 3;
   }
 }
 
@@ -58,6 +79,7 @@ export function generateWorld(seed: number, width = 128, height = 128): World {
   const elevation = createNoise(rng);
   const moisture = createNoise(rng);
   const forest = createNoise(rng);
+  const oreNoise = createNoise(rng);
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -69,6 +91,7 @@ export function generateWorld(seed: number, width = 128, height = 128): World {
       else if (e > 0.68) tile = Tile.Stone;
       else tile = m > 0.48 ? Tile.Grass : Tile.Dirt;
       world.tiles[i] = tile;
+      if (tile === Tile.Stone && fbm(oreNoise, x / 5, y / 5) > 0.55 && rng() < 0.6) world.ore[i] = 1;
       if ((tile === Tile.Grass || tile === Tile.Dirt) && fbm(forest, x / 9, y / 9) > 0.52 && rng() < 0.45) {
         world.trees[i] = 1;
       }
@@ -84,6 +107,7 @@ export function generateWorld(seed: number, width = 128, height = 128): World {
       const i = world.index(cx + dx, cy + dy);
       if (world.tiles[i] === Tile.Water || world.tiles[i] === Tile.Stone) world.tiles[i] = Tile.Grass;
       world.trees[i] = 0;
+      world.ore[i] = 0;
     }
   }
   return world;
