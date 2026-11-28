@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1c1a1f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <title>Go Colony</title>
+    <style>
+      :root { --ui: #5a5a5f; --ui-hi: #d8d83a; }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+      html, body { margin: 0; height: 100%; background: #1c1a1f; overflow: hidden; overscroll-behavior: none; font-family: system-ui, sans-serif; }
+      #game { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; image-rendering: pixelated; }
+      #speed { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); display: flex; gap: 6px; }
+      button { font: inherit; color: #fff; background: rgba(90, 90, 95, 0.85); border: 2px solid rgba(0, 0, 0, 0.4); border-radius: 6px; cursor: pointer; }
+      #speed button { width: 48px; height: 48px; font-size: 18px; }
+      #speed button.active { background: var(--ui-hi); color: #222; }
+      #date { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(100px + env(safe-area-inset-right)); color: #fff; font: bold 20px monospace; text-shadow: 0 2px 0 #000; }
+      #menu { position: fixed; top: 0; right: 0; bottom: 0; width: calc(88px + env(safe-area-inset-right)); padding: 8px calc(6px + env(safe-area-inset-right)) 8px 6px; display: flex; flex-direction: column; gap: 6px; background: rgba(28, 26, 31, 0.55); }
+      #menu button { flex: 1; min-height: 48px; color: var(--ui-hi); font-weight: bold; font-size: 13px; text-shadow: 0 1px 0 #000; }
+      #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 6px; background: rgba(0, 0, 0, 0.75); color: #fff; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+      #toast.show { opacity: 1; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="speed">
+      <button data-speed="0" aria-label="Pausar">⏸</button>
+      <button data-speed="1" aria-label="Velocidade 1x">▶</button>
+      <button data-speed="2" aria-label="Velocidade 2x">⏩</button>
+      <button data-speed="3" aria-label="Velocidade 3x">⏭</button>
+    </div>
+    <div id="date">01/920</div>
+    <nav id="menu">
+      <button data-menu>Pedidos</button>
+      <button data-menu>Construir</button>
+      <button data-menu>Zonas</button>
+      <button data-menu>Colônia</button>
+      <button data-menu>Militares</button>
+      <button data-menu>Missão</button>
+    </nav>
+    <div id="toast"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

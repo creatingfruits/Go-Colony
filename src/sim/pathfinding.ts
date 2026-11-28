@@ -1,0 +1,96 @@
+import type { World } from './world';
+
+const DIRS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
+/**
+ * A* em grade (4 direções). Retorna os índices dos tiles do caminho, sem o ponto
+ * de partida, ou null se não houver caminho dentro do limite de nós.
+ */
+export function findPath(
+  world: World,
+  sx: number,
+  sy: number,
+  tx: number,
+  ty: number,
+  maxNodes = 6000,
+): number[] | null {
+  if (!world.isWalkable(tx, ty)) return null;
+  const w = world.width;
+  const start = sy * w + sx;
+  const goal = ty * w + tx;
+  if (start === goal) return [];
+
+  const size = w * world.height;
+  const g = new Float32Array(size).fill(Infinity);
+  const parent = new Int32Array(size).fill(-1);
+  const closed = new Uint8Array(size);
+  const heap: Array<[number, number]> = []; // [f, index]
+
+  const push = (f: number, idx: number) => {
+    heap.push([f, idx]);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heap[p][0] <= heap[i][0]) break;
+      [heap[p], heap[i]] = [heap[i], heap[p]];
+      i = p;
+    }
+  };
+  const pop = (): number => {
+    const top = heap[0][1];
+    const last = heap.pop()!;
+    if (heap.length > 0) {
+      heap[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = i * 2 + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]];
+        i = m;
+      }
+    }
+    return top;
+  };
+  const h = (idx: number) => Math.abs((idx % w) - tx) + Math.abs(Math.floor(idx / w) - ty);
+
+  g[start] = 0;
+  push(h(start), start);
+  let expanded = 0;
+
+  while (heap.length > 0 && expanded < maxNodes) {
+    const cur = pop();
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    expanded++;
+    if (cur === goal) {
+      const path: number[] = [];
+      for (let n = goal; n !== start; n = parent[n]) path.push(n);
+      return path.reverse();
+    }
+    const cx = cur % w;
+    const cy = (cur - cx) / w;
+    for (const [dx, dy] of DIRS) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (!world.isWalkable(nx, ny)) continue;
+      const ni = ny * w + nx;
+      if (closed[ni]) continue;
+      const ng = g[cur] + 1;
+      if (ng < g[ni]) {
+        g[ni] = ng;
+        parent[ni] = cur;
+        push(ng + h(ni), ni);
+      }
+    }
+  }
+  return null;
+}
