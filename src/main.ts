@@ -86,10 +86,27 @@ async function boot(): Promise<void> {
   if (first) camera.centerOn(first.x, first.y, renderer.viewW, renderer.viewH);
 
   document.addEventListener('pointerdown', () => unlockSound(), { once: true });
+  // Mantém a tela acesa enquanto joga (celulares apagam a tela e o jogo parece travar).
+  let wake: { release(): Promise<void> } | null = null;
+  const keepAwake = async (): Promise<void> => {
+    try {
+      const nav = navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } };
+      if (!document.hidden && nav.wakeLock && !wake) {
+        wake = await nav.wakeLock.request('screen');
+        (wake as unknown as EventTarget).addEventListener('release', () => (wake = null));
+      }
+    } catch {
+      wake = null;
+    }
+  };
+  document.addEventListener('pointerdown', () => void keepAwake(), { once: true });
+  document.addEventListener('visibilitychange', () => void keepAwake());
   // Atalhos (desktop): espaço pausa, 1/2/3 escolhem a velocidade (1x, 2x, 4x).
   window.addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
-    if (e.code === 'Space') {
+    if (e.key === 'Escape') {
+      if (hud.escape()) e.preventDefault();
+    } else if (e.code === 'Space') {
       game.speed = game.speed === 0 ? 1 : 0;
       e.preventDefault();
     } else if (e.key >= '1' && e.key <= '3') game.speed = Number(e.key);

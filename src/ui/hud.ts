@@ -665,7 +665,7 @@ export class Hud {
       {
         info: (d) => {
           trail.push(d.ref!);
-          $('modal-body').parentElement!.scrollTop = 0;
+          $('modal-body').scrollTop = 0;
         },
         back: () => {
           if (trail.length > 1) trail.pop();
@@ -694,10 +694,10 @@ export class Hud {
     const html = this.modalRender();
     if (force || html !== this.modalHtml) {
       const body = $('modal-body');
-      const top = body.parentElement?.scrollTop ?? 0;
+      const top = body.scrollTop;
       this.modalHtml = html;
       body.innerHTML = html;
-      if (body.parentElement) body.parentElement.scrollTop = top;
+      body.scrollTop = top;
     }
   }
 
@@ -1370,12 +1370,30 @@ export class Hud {
 
   // ------------------------------------------------------------ atualização por frame
 
+  private dateText = '';
+  private speedShown = -1;
+
+  /** Esc: fecha o menu aberto; senão limpa a ferramenta e a seleção. Devolve true se fez algo. */
+  escape(): boolean {
+    if (this.modalRender) this.closeModal();
+    else if (ui.tool) this.setTool(null);
+    else if (ui.sel) ui.sel = null;
+    else return false;
+    return true;
+  }
+
   update(now: number): void {
     const g = this.game;
-    $('date').textContent = `${isNight(g.tick) ? '🌙' : '☀️'} ${formatClock(g.tick)} · Dia ${dayNumber(g.tick)}`;
-    document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((b) =>
-      b.classList.toggle('active', Number(b.dataset.speed) === g.speed),
-    );
+    // Só mexe no DOM quando o valor muda (evita trabalho de layout a cada quadro).
+    const date = `${isNight(g.tick) ? '🌙' : '☀️'} ${formatClock(g.tick)} · Dia ${dayNumber(g.tick)}`;
+    if (date !== this.dateText) {
+      this.dateText = date;
+      $('date').textContent = date;
+    }
+    if (g.speed !== this.speedShown) {
+      this.speedShown = g.speed;
+      document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === g.speed));
+    }
     if (now - this.lastSlow < 250) return;
     this.lastSlow = now;
 
