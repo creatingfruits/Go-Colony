@@ -1,4 +1,5 @@
-import { TILE } from './art/sprites';
+import { SURFACE_W } from './sim/world';
+
 import { ITEMS, STRUCTS } from './data/defs';
 import { Camera } from './render/camera';
 import { Renderer } from './render/renderer';
@@ -35,7 +36,7 @@ async function boot(): Promise<void> {
   const game = new Game(seed, snap ?? undefined);
 
   const canvas = document.getElementById('game') as HTMLCanvasElement;
-  const camera = new Camera(game.world.width * TILE, game.world.height * TILE);
+  const camera = new Camera(game.world.width, game.world.height, SURFACE_W);
   const renderer = new Renderer(canvas, game, camera);
   renderer.overlay.showFps = debug;
 

@@ -1,30 +1,49 @@
 import { TILE } from '../art/sprites';
 
+/** A superfície e o subsolo são "andares" separados: a câmera só enxerga um por vez. */
+export type Layer = 'surface' | 'cave';
+
 export class Camera {
   /** Canto superior esquerdo da vista, em pixels do mundo. */
   x = 0;
   y = 0;
   zoom = 3;
+  layer: Layer = 'surface';
   static readonly MAX_ZOOM = 8;
 
+  /** Dimensões em tiles do mapa e onde começa o subsolo. */
   constructor(
     private worldW: number,
     private worldH: number,
+    private caveStart: number = worldW,
   ) {}
 
+  /** Limites do andar atual, em tiles: [x0, x1). */
+  region(): { x0: number; x1: number } {
+    return this.layer === 'surface' ? { x0: 0, x1: this.caveStart } : { x0: this.caveStart, x1: this.worldW };
+  }
+
   minZoom(viewW: number, viewH: number): number {
-    return Math.max(1.5, viewW / (this.worldW * TILE), viewH / (this.worldH * TILE));
+    const r = this.region();
+    return Math.max(1.2, viewW / ((r.x1 - r.x0) * TILE), viewH / (this.worldH * TILE));
+  }
+
+  setLayer(layer: Layer): void {
+    this.layer = layer;
   }
 
   clamp(viewW: number, viewH: number): void {
+    const r = this.region();
     this.zoom = Math.min(Camera.MAX_ZOOM, Math.max(this.minZoom(viewW, viewH), this.zoom));
-    const maxX = this.worldW * TILE - viewW / this.zoom;
+    const minX = r.x0 * TILE;
+    const maxX = r.x1 * TILE - viewW / this.zoom;
     const maxY = this.worldH * TILE - viewH / this.zoom;
-    this.x = Math.min(Math.max(0, this.x), Math.max(0, maxX));
+    this.x = Math.min(Math.max(minX, this.x), Math.max(minX, maxX));
     this.y = Math.min(Math.max(0, this.y), Math.max(0, maxY));
   }
 
   centerOn(tileX: number, tileY: number, viewW: number, viewH: number): void {
+    this.layer = tileX >= this.caveStart ? 'cave' : 'surface';
     this.x = (tileX + 0.5) * TILE - viewW / this.zoom / 2;
     this.y = (tileY + 0.5) * TILE - viewH / this.zoom / 2;
     this.clamp(viewW, viewH);

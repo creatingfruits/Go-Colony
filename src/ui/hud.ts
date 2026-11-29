@@ -1,5 +1,4 @@
-import { TILE } from '../art/sprites';
-import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_W } from '../sim/world';
+import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y } from '../sim/world';
 import {
   CAT_NAME,
   CAT_ORDER,
@@ -141,7 +140,7 @@ export class Hud {
     $('btn-events').addEventListener('click', () => this.openEvents());
     $('btn-game').addEventListener('click', () => this.openGameMenu());
     $('btn-depth').addEventListener('click', () => {
-      const underground = this.camera.x >= SURFACE_W * TILE - 1;
+      const underground = this.camera.layer === 'cave';
       const v = this.view();
       if (underground) this.camera.centerOn(CENTER_X, CENTER_Y, v.w, v.h);
       else this.camera.centerOn(STAIRS_X, STAIRS_Y, v.w, v.h);
@@ -806,7 +805,7 @@ export class Hud {
     const unread = last && last.kind !== 'info' && g.tick - last.tick < 40;
     const depth = $('btn-depth');
     depth.style.display = this.game.mineBuilt ? '' : 'none';
-    depth.textContent = this.camera.x >= SURFACE_W * TILE - 1 ? '⬆️' : '⬇️';
+    depth.textContent = this.camera.layer === 'cave' ? '⬆️' : '⬇️';
     $('btn-events').classList.toggle('alert', !!unread);
 
     if (g.gameOver && !this.overShown) {

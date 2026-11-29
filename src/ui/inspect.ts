@@ -122,6 +122,9 @@ function colonistCard(c: Colonist): Card {
   };
 }
 
+const TILE_NAME = ['Grama', 'Terra', 'Pedra', 'Água funda', 'Areia', 'Água rasa', 'Chão de caverna'];
+const TILE_ICON = ['🌿', '🟫', '🪨', '💧', '🏖️', '💧', '🕳️'];
+
 function tileCard(game: Game, idx: number): Card {
   const w = game.world;
   const x = idx % w.width;
@@ -225,9 +228,9 @@ function tileCard(game: Game, idx: number): Card {
   }
   if (tile === Tile.Stone) {
     const ore = w.ore[idx];
-    title ||= ore === 1 ? 'Rocha com minério de ferro' : ore === 2 ? 'Rocha com carvão' : 'Rocha';
+    title ||= ore === 1 ? 'Rocha com minério de ferro' : ore === 2 ? 'Rocha com carvão' : ore === 3 ? 'Cristal' : 'Rocha';
     icon ||= ore ? '💎' : '🪨';
-    lines.push(['Rende', ore === 1 ? '3× Pedra + 2× Minério' : ore === 2 ? '3× Pedra + 2× Carvão' : '3× Pedra']);
+    lines.push(['Rende', ore === 1 ? '3× Pedra + 2× Minério' : ore === 2 ? '3× Pedra + 2× Carvão' : ore === 3 ? '3× Pedra + gema' : '3× Pedra']);
     if (w.designation[idx] === 2) {
       const done = Math.round(((game.workDone.get(idx) ?? 0) / MINE_WORK) * 100);
       lines.push(['Ordem', done > 0 ? `Minerando (${done}%)` : 'Marcada para minerar']);
@@ -238,8 +241,8 @@ function tileCard(game: Game, idx: number): Card {
       actions.push({ label: 'Marcar para minerar', act: 'markMine' });
     }
   }
-  if (tile === Tile.Water) {
-    title ||= 'Água';
+  if (tile === Tile.Water || tile === Tile.Shallow) {
+    title ||= tile === Tile.Water ? 'Água funda' : 'Água rasa';
     icon ||= '💧';
     lines.push(['Rende', 'Peixe (com vara pesca mais rápido)']);
     if (w.designation[idx] === 3) {
@@ -257,9 +260,9 @@ function tileCard(game: Game, idx: number): Card {
     actions.push({ label: 'Apagar zona neste tile', act: 'eraseZone' });
   }
   if (!title) {
-    title = ['Grama', 'Terra', 'Pedra', 'Água'][tile];
-    icon = ['🌿', '🟫', '🪨', '💧'][tile];
-    lines.push(['Terreno', tile === Tile.Water ? 'Intransitável' : 'Livre para construir']);
+    title = TILE_NAME[tile] ?? 'Terreno';
+    icon = TILE_ICON[tile] ?? '🌿';
+    lines.push(['Terreno', tile === Tile.Water ? 'Intransitável' : tile === Tile.Shallow ? 'Rasa: lenta, dá para atravessar' : tile === Tile.Cave ? 'Chão da caverna' : 'Livre para construir']);
   }
   lines.push(['Posição', `${x}, ${y}`]);
   // Qualquer coisa tocada pode virar uma ordem direta para um colono específico.

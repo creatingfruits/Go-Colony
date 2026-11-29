@@ -5,12 +5,13 @@ export const Tile = { Grass: 0, Dirt: 1, Stone: 2, Water: 3, Sand: 4, Shallow: 5
 export type TileType = (typeof Tile)[keyof typeof Tile];
 
 /** Superfície (esquerda) e subsolo (faixa à direita) dividem o mesmo grid. */
-export const SURFACE_W = 128;
-export const SURFACE_H = 128;
-export const WORLD_W = 192;
-export const WORLD_H = 128;
-export const CENTER_X = 64;
-export const CENTER_Y = 64;
+export const SURFACE_W = 192;
+export const SURFACE_H = 160;
+export const CAVE_W = 96;
+export const WORLD_W = SURFACE_W + CAVE_W;
+export const WORLD_H = SURFACE_H;
+export const CENTER_X = 96;
+export const CENTER_Y = 80;
 
 export class World {
   readonly tiles: Uint8Array;
@@ -122,23 +123,23 @@ function generateSurface(world: World, rng: Rng): void {
     for (let x = 0; x < W; x++) {
       const i = world.index(x, y);
       // Deformação do domínio deixa as formas orgânicas (costas, vales, montanhas).
-      const wx = x + (fbm(warpA, x / 24, y / 24) - 0.5) * 24;
-      const wy = y + (fbm(warpB, x / 24, y / 24) - 0.5) * 24;
-      let elev = fbm(elevN, wx / 30, wy / 30);
+      const wx = x + (fbm(warpA, x / 30, y / 30) - 0.5) * 30;
+      const wy = y + (fbm(warpB, x / 30, y / 30) - 0.5) * 30;
+      let elev = fbm(elevN, wx / 44, wy / 44);
       const edge = Math.min(x, y, W - 1 - x, H - 1 - y);
-      elev -= Math.max(0, (12 - edge) / 12) * 0.22;
-      const moist = fbm(moistN, wx / 22, wy / 22);
-      const ridge = 1 - Math.abs(fbm(ridgeN, wx / 26, wy / 26) * 2 - 1);
-      const river = Math.abs(fbm(riverN, wx / 44, wy / 44) - 0.5);
+      elev -= Math.max(0, (14 - edge) / 14) * 0.24;
+      const moist = fbm(moistN, wx / 30, wy / 30);
+      const ridge = 1 - Math.abs(fbm(ridgeN, wx / 38, wy / 38) * 2 - 1);
+      const river = Math.abs(fbm(riverN, wx / 60, wy / 60) - 0.5);
 
       let tile: TileType;
-      if (elev < 0.325) tile = Tile.Water;
-      else if (elev < 0.355) tile = Tile.Shallow;
-      else if (river < 0.011) tile = Tile.Water;
-      else if (river < 0.024) tile = Tile.Shallow;
-      else if (ridge > 0.86 && elev > 0.5) tile = Tile.Stone;
-      else if (elev > 0.64) tile = Tile.Stone;
-      else tile = moist > 0.47 ? Tile.Grass : Tile.Dirt;
+      if (elev < 0.31) tile = Tile.Water;
+      else if (elev < 0.34) tile = Tile.Shallow;
+      else if (river < 0.008) tile = Tile.Water;
+      else if (river < 0.019) tile = Tile.Shallow;
+      else if (ridge > 0.9 && elev > 0.52) tile = Tile.Stone;
+      else if (elev > 0.67) tile = Tile.Stone;
+      else tile = moist > 0.42 ? Tile.Grass : Tile.Dirt;
       t[i] = tile;
     }
   }
@@ -169,12 +170,12 @@ function generateSurface(world: World, rng: Rng): void {
     for (let x = 0; x < W; x++) {
       const i = world.index(x, y);
       if (t[i] !== Tile.Grass && t[i] !== Tile.Dirt) continue;
-      const wx = x + (fbm(warpA, x / 24, y / 24) - 0.5) * 24;
-      const wy = y + (fbm(warpB, x / 24, y / 24) - 0.5) * 24;
-      const moist = fbm(moistN, wx / 22, wy / 22);
-      const f = fbm(forestN, wx / 11, wy / 11);
-      const thr = t[i] === Tile.Grass ? 0.5 - Math.max(0, moist - 0.5) * 0.4 : 0.6;
-      if ((f > thr && rng() < 0.62) || rng() < 0.008) {
+      const wx = x + (fbm(warpA, x / 30, y / 30) - 0.5) * 30;
+      const wy = y + (fbm(warpB, x / 30, y / 30) - 0.5) * 30;
+      const moist = fbm(moistN, wx / 30, wy / 30);
+      const f = fbm(forestN, wx / 14, wy / 14);
+      const thr = t[i] === Tile.Grass ? 0.57 - Math.max(0, moist - 0.5) * 0.4 : 0.68;
+      if ((f > thr && rng() < 0.58) || rng() < 0.0035) {
         const k = fbm(kindN, wx / 9, wy / 9);
         world.trees[i] = moist < 0.42 || k < 0.38 ? 1 : k < 0.7 ? 2 : 3;
       }
@@ -202,18 +203,18 @@ function generateSurface(world: World, rng: Rng): void {
     }
     return false;
   };
-  for (let k = 0; k < 16; k++) vein(1, 7 + Math.floor(rng() * 8), 1);
-  for (let k = 0; k < 12; k++) vein(2, 6 + Math.floor(rng() * 7), 1);
+  for (let k = 0; k < 30; k++) vein(1, 7 + Math.floor(rng() * 8), 1);
+  for (let k = 0; k < 22; k++) vein(2, 6 + Math.floor(rng() * 7), 1);
 
   // Caminhos garantidos saindo do centro (vaus em rios, passagens em montanhas):
   // o jogador nunca começa isolado por água ou pedra.
-  for (let k = 0; k < 7; k++) {
-    const ang = (k / 7) * Math.PI * 2 + rng() * 0.6;
-    const tx = CENTER_X + Math.cos(ang) * (34 + rng() * 14);
-    const ty = CENTER_Y + Math.sin(ang) * (34 + rng() * 14);
+  for (let k = 0; k < 8; k++) {
+    const ang = (k / 8) * Math.PI * 2 + rng() * 0.6;
+    const tx = CENTER_X + Math.cos(ang) * (48 + rng() * 20);
+    const ty = CENTER_Y + Math.sin(ang) * (40 + rng() * 14);
     let x = CENTER_X;
     let y = CENTER_Y;
-    for (let s = 0; s < 140 && Math.abs(x - tx) + Math.abs(y - ty) > 2; s++) {
+    for (let s = 0; s < 260 && Math.abs(x - tx) + Math.abs(y - ty) > 2; s++) {
       for (let dy = 0; dy < 2; dy++) {
         for (let dx = 0; dx < 2; dx++) {
           const xx = x + dx;
@@ -235,9 +236,9 @@ function generateSurface(world: World, rng: Rng): void {
   }
 
   // Área inicial sempre livre no centro do mapa.
-  for (let dy = -7; dy <= 7; dy++) {
-    for (let dx = -7; dx <= 7; dx++) {
-      if (dx * dx + dy * dy > 49) continue;
+  for (let dy = -11; dy <= 11; dy++) {
+    for (let dx = -11; dx <= 11; dx++) {
+      if (dx * dx + dy * dy > 121) continue;
       const i = world.index(CENTER_X + dx, CENTER_Y + dy);
       if (t[i] === Tile.Water || t[i] === Tile.Stone || t[i] === Tile.Shallow || t[i] === Tile.Sand) t[i] = Tile.Grass;
       world.trees[i] = 0;
@@ -272,7 +273,7 @@ function generateCaves(world: World, rng: Rng): void {
     floor = next;
   }
   // Túneis largos ligam as cavernas.
-  for (let k = 0; k < 26; k++) {
+  for (let k = 0; k < 44; k++) {
     let x = 6 + Math.floor(rng() * (W - 12));
     let y = 6 + Math.floor(rng() * (H - 12));
     for (let s = 0; s < 120; s++) {
@@ -347,9 +348,9 @@ function generateCaves(world: World, rng: Rng): void {
       i = world.index(x, y);
     }
   };
-  for (let k = 0; k < 30; k++) walk(1, 4 + Math.floor(rng() * 6));
-  for (let k = 0; k < 22; k++) walk(2, 4 + Math.floor(rng() * 5));
-  for (let k = 0; k < 12; k++) walk(3, 2 + Math.floor(rng() * 3));
+  for (let k = 0; k < 56; k++) walk(1, 4 + Math.floor(rng() * 6));
+  for (let k = 0; k < 40; k++) walk(2, 4 + Math.floor(rng() * 5));
+  for (let k = 0; k < 22; k++) walk(3, 2 + Math.floor(rng() * 3));
 }
 
 export function generateWorld(seed: number): World {

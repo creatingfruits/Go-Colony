@@ -932,7 +932,7 @@ describe('cama própria e quarto', () => {
   it('mesmo exausto, o colono caminha até a cama (longe) antes de dormir', () => {
     const g = new Game(920);
     const { cx, cy } = center(g);
-    const bed = bedAt(g, cx + 22, cy + 1);
+    const bed = bedAt(g, cx + 9, cy + 1);
     for (const k of g.colonists) k.equipCheck = Infinity;
     const c = exhaust(g, g.colonists[0].id);
     let onBed = false;
@@ -941,7 +941,7 @@ describe('cama própria e quarto', () => {
       expect(c.groundSleep).toBe(0);
     }, 5);
     expect(onBed).toBe(true);
-    expect(c.x).toBe(cx + 22);
+    expect(c.x).toBe(cx + 9);
     expect(c.y).toBe(cy + 1);
   });
 

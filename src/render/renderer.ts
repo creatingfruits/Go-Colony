@@ -1,4 +1,3 @@
-import { PAL } from '../art/palette';
 import {
   STRUCT_TOP,
   TILE,
@@ -34,7 +33,7 @@ import {
   type Rect,
   type TaskKind,
 } from '../sim/game';
-import { SURFACE_W, Tile } from '../sim/world';
+import { Tile } from '../sim/world';
 import type { Camera } from './camera';
 import { Effects } from './effects';
 
@@ -89,6 +88,12 @@ export class Renderer {
   private light = document.createElement('canvas');
   private lightCtx = this.light.getContext('2d')!;
   private dpr = 1;
+  /** Densidade de pixels do dispositivo e fator de resolução adaptativo (0.5–1). */
+  private nativeDpr = 1;
+  private res = 1;
+  private slowT = 0;
+  private fastT = 0;
+  private frameEma = 1 / 60;
   private fps = 0;
   private frames = 0;
   private fpsT = performance.now();
@@ -104,12 +109,41 @@ export class Renderer {
   }
 
   resize(): void {
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.nativeDpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = Math.max(0.75, this.nativeDpr * this.res);
     this.viewW = window.innerWidth;
     this.viewH = window.innerHeight;
-    this.canvas.width = this.light.width = Math.round(this.viewW * this.dpr);
-    this.canvas.height = this.light.height = Math.round(this.viewH * this.dpr);
+    this.canvas.width = Math.round(this.viewW * this.dpr);
+    this.canvas.height = Math.round(this.viewH * this.dpr);
+    this.light.width = Math.ceil(this.canvas.width / 3);
+    this.light.height = Math.ceil(this.canvas.height / 3);
     this.camera.clamp(this.viewW, this.viewH);
+  }
+
+  /**
+   * Reduz a resolução interna quando os quadros demoram (o gargalo no celular é o preenchimento
+   * de pixels) e sobe de volta quando há folga. O jogo continua nítido o bastante e fluido.
+   */
+  private adapt(dt: number): void {
+    this.frameEma += (Math.min(dt, 0.1) - this.frameEma) * 0.1;
+    if (this.frameEma > 0.024) {
+      this.slowT += dt;
+      this.fastT = 0;
+    } else if (this.frameEma < 0.0185) {
+      this.fastT += dt;
+      this.slowT = 0;
+    } else {
+      this.slowT = this.fastT = 0;
+    }
+    if (this.slowT > 0.6 && this.res > 0.5) {
+      this.res = Math.max(0.5, this.res - 0.125);
+      this.slowT = 0;
+      this.resize();
+    } else if (this.fastT > 4 && this.res < 1) {
+      this.res = Math.min(1, this.res + 0.125);
+      this.fastT = 0;
+      this.resize();
+    }
   }
 
   /** Aparência: armadura, elmo, escudo e roupa aparecem no corpo. */
@@ -131,6 +165,7 @@ export class Renderer {
     const { ctx, camera, game, dpr } = this;
     const world = game.world;
     const T = performance.now() / 1000;
+    this.adapt(dt);
 
     for (const i of game.changed) this.terrain.markDirty(i % world.width, Math.floor(i / world.width));
     game.changed.length = 0;
@@ -138,7 +173,10 @@ export class Renderer {
     game.fx.length = 0;
     this.effects.update(dt);
 
+    if (!game.mineBuilt) camera.setLayer('surface');
     camera.clamp(this.viewW, this.viewH);
+    const reg = camera.region();
+    const cave = camera.layer === 'cave';
     const scale = camera.zoom * dpr;
     const sx = (wx: number) => (wx - camera.x) * scale;
     const sy = (wy: number) => (wy - camera.y) * scale;
@@ -147,14 +185,14 @@ export class Renderer {
     ctx.fillStyle = '#14121a';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'low';
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.setTransform(scale, 0, 0, scale, -camera.x * scale, -camera.y * scale);
 
-    const x0 = Math.max(0, Math.floor(camera.x / TILE) - 1);
+    const x0 = Math.max(reg.x0, Math.floor(camera.x / TILE) - 1);
     const y0 = Math.max(0, Math.floor(camera.y / TILE) - 2);
-    const x1 = Math.min(world.width - 1, Math.ceil((camera.x + this.viewW / camera.zoom) / TILE));
+    const x1 = Math.min(reg.x1 - 1, Math.ceil((camera.x + this.viewW / camera.zoom) / TILE));
     const y1 = Math.min(world.height - 1, Math.ceil((camera.y + this.viewH / camera.zoom) / TILE) + 2);
     this.terrain.draw(ctx, x0, y0, x1, y1);
     const lw = 1 / camera.zoom;
@@ -363,11 +401,11 @@ export class Renderer {
 
     // ----- espaço de tela
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.drawLighting(hourOf(game.tick), lights, scale, camera, T);
+    this.drawLighting(hourOf(game.tick), lights, scale, camera, T, cave);
     const tint = ['', '', 'rgba(255,140,40,0.07)', 'rgba(190,215,255,0.16)'][seasonOf(game.tick)];
-    if (tint && camera.x < SURFACE_W * TILE) {
+    if (tint && !cave) {
       ctx.fillStyle = tint;
-      ctx.fillRect(0, 0, Math.min(this.canvas.width, sx(SURFACE_W * TILE)), this.canvas.height);
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
 
     ctx.font = `bold ${Math.round(10 * dpr)}px system-ui, sans-serif`;
@@ -756,62 +794,63 @@ export class Renderer {
     ctx.fillText(text, x, by + h - 5 * dpr);
   }
 
+  /** Sprites de luz pré-renderizados (um gradiente por quadro seria caro). */
+  private static glow(color: string): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(64, 64, 6, 64, 64, 64);
+    grad.addColorStop(0, color.replace('A', '1'));
+    grad.addColorStop(0.55, color.replace('A', '0.55'));
+    grad.addColorStop(1, color.replace('A', '0'));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    return c;
+  }
+  private holeSprite = Renderer.glow('rgba(0,0,0,A)');
+  private warmSprite = Renderer.glow('rgba(255,150,60,A)');
+
   /**
    * Escuridão da noite e do subsolo, com buracos de luz (fornalhas, tochas, colonos, cristais)
-   * e brilho quente. O subsolo inexplorado fica totalmente preto.
+   * e brilho quente. Roda em resolução reduzida: é só um véu suave.
    */
-  private drawLighting(hour: number, lights: Light[], scale: number, camera: Camera, T: number): void {
-    const { ctx, lightCtx: lc, game } = this;
+  private drawLighting(hour: number, lights: Light[], scale: number, camera: Camera, T: number, cave: boolean): void {
+    const { ctx, lightCtx: lc } = this;
     const { dark, warm } = lighting(hour);
-    const caveX = (SURFACE_W * TILE - camera.x) * scale;
-    const seesCave = caveX < this.canvas.width;
-    if (warm > 0.01) {
+    if (!cave && warm > 0.01) {
       ctx.fillStyle = `rgba(255,140,50,${warm})`;
-      ctx.fillRect(0, 0, Math.min(this.canvas.width, Math.max(0, caveX)), this.canvas.height);
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
-    if (dark <= 0.02 && !seesCave) return;
+    const veil = cave ? 0.84 : dark;
+    if (veil <= 0.02) return;
+    const k = this.light.width / this.canvas.width;
     lc.globalCompositeOperation = 'source-over';
+    lc.globalAlpha = 1;
     lc.clearRect(0, 0, this.light.width, this.light.height);
-    if (dark > 0.02) {
-      lc.fillStyle = `rgba(8,14,48,${dark})`;
-      lc.fillRect(0, 0, Math.max(0, Math.min(this.light.width, caveX)), this.light.height);
-    }
-    if (seesCave) {
-      const x0 = Math.max(0, caveX);
-      lc.fillStyle = game.mineBuilt ? 'rgba(3,4,12,0.82)' : 'rgba(0,0,0,1)';
-      lc.fillRect(x0, 0, this.light.width - x0, this.light.height);
-    }
+    lc.fillStyle = cave ? 'rgba(3,4,12,0.86)' : `rgba(8,14,48,${veil})`;
+    lc.fillRect(0, 0, this.light.width, this.light.height);
     lc.globalCompositeOperation = 'destination-out';
+    const placed: Array<[number, number, number, number]> = [];
     for (const [wx, wy, r, strength] of lights) {
-      if (!game.mineBuilt && wx >= SURFACE_W * TILE) continue;
       const x = (wx - camera.x) * scale;
       const y = (wy - camera.y) * scale;
       const rad = r * scale;
-      if (x < -rad || y < -rad || x > this.light.width + rad || y > this.light.height + rad) continue;
-      const g = lc.createRadialGradient(x, y, rad * 0.1, x, y, rad);
-      g.addColorStop(0, `rgba(0,0,0,${strength})`);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      lc.fillStyle = g;
-      lc.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      if (x < -rad || y < -rad || x > this.canvas.width + rad || y > this.canvas.height + rad) continue;
+      lc.globalAlpha = strength;
+      lc.drawImage(this.holeSprite, (x - rad) * k, (y - rad) * k, rad * 2 * k, rad * 2 * k);
+      if (strength >= 0.8) placed.push([x, y, rad, strength]);
     }
-    ctx.drawImage(this.light, 0, 0);
+    lc.globalAlpha = 1;
+    ctx.drawImage(this.light, 0, 0, this.canvas.width, this.canvas.height);
     // Brilho quente ao redor das fontes de fogo.
     ctx.globalCompositeOperation = 'lighter';
-    for (const [wx, wy, r, strength] of lights) {
-      if (strength < 0.8 || (!game.mineBuilt && wx >= SURFACE_W * TILE)) continue;
-      const underground = wx >= SURFACE_W * TILE;
-      if (!underground && dark <= 0.02) continue;
-      const x = (wx - camera.x) * scale;
-      const y = (wy - camera.y) * scale;
-      const rad = r * scale * 0.55;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
-      const f = 0.85 + 0.15 * Math.sin(T * 10);
-      g.addColorStop(0, `rgba(255,150,60,${0.26 * f * (underground ? 1 : dark / 0.58)})`);
-      g.addColorStop(1, 'rgba(255,150,60,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    const f = 0.85 + 0.15 * Math.sin(T * 10);
+    ctx.globalAlpha = 0.26 * f * (cave ? 1 : veil / 0.58);
+    for (const [x, y, rad] of placed) {
+      const r = rad * 0.55;
+      ctx.drawImage(this.warmSprite, x - r, y - r, r * 2, r * 2);
     }
+    ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    void PAL;
   }
 }
