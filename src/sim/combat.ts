@@ -113,10 +113,15 @@ export function damageColonist(g: Game, c: Colonist, raw: number): void {
 
 export function damageStruct(g: Game, idx: number, dmg: number): void {
   const w = g.world;
+  idx = w.anchorOf(idx);
   const kind = w.structure[idx];
   if (!kind) return;
   const hp = (g.structHp.get(idx) ?? STRUCTS[kind].hp) - dmg;
   if (hp <= 0) {
+    for (const t of w.footprint(idx)) {
+      w.structure[t] = 0;
+      w.anchor[t] = 0;
+    }
     w.structure[idx] = 0;
     g.structHp.delete(idx);
     g.bills.delete(idx);

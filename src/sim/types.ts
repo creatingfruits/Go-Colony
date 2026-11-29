@@ -297,6 +297,7 @@ export interface Snapshot {
     zoneCrop: Uint8Array;
     crop: Uint8Array;
     growth: Uint16Array;
+    anchor?: Int32Array;
   };
   items: Item[];
   blueprints: Array<[number, Blueprint]>;

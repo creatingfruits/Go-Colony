@@ -1,4 +1,4 @@
-import { BLOCKS, GATES } from '../data/structs';
+import { BLOCKS, GATES, STRUCTS } from '../data/structs';
 import { mulberry32, type Rng } from './rng';
 
 export const Tile = { Grass: 0, Dirt: 1, Stone: 2, Water: 3, Sand: 4, Shallow: 5, Cave: 6 } as const;
@@ -32,6 +32,8 @@ export class World {
   /** Cultura plantada (índice de CROPS, 0 = vazio). */
   readonly crop: Uint8Array;
   readonly growth: Uint16Array;
+  /** Estruturas de vários tiles: guarda (índice do tile de referência + 1) em cada tile ocupado; 0 = estrutura de um tile. */
+  readonly anchor: Int32Array;
   /** Ligações entre tiles distantes (entrada da mina ↔ escadas do subsolo). */
   readonly portals = new Map<number, number>();
 
@@ -49,6 +51,7 @@ export class World {
     this.zoneCrop = new Uint8Array(width * height);
     this.crop = new Uint8Array(width * height);
     this.growth = new Uint16Array(width * height);
+    this.anchor = new Int32Array(width * height);
   }
 
   index(x: number, y: number): number {
@@ -57,6 +60,24 @@ export class World {
 
   inBounds(x: number, y: number): boolean {
     return x >= 0 && y >= 0 && x < this.width && y < this.height;
+  }
+
+  /** Tile de referência da estrutura que ocupa este tile (ele mesmo, se for de um tile só). */
+  anchorOf(i: number): number {
+    const a = this.anchor[i];
+    return a ? a - 1 : i;
+  }
+
+  /** Todos os tiles da estrutura em `i` (vazio se não houver). */
+  footprint(i: number): number[] {
+    const s = this.structure[i];
+    if (!s) return [];
+    const a = this.anchorOf(i);
+    if (this.anchor[i] === 0) return [i];
+    const [w, h] = STRUCTS[s]?.size ?? [1, 1];
+    const out: number[] = [];
+    for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) out.push(a + dy * this.width + dx);
+    return out;
   }
 
   /** Este x está no subsolo? */

@@ -44,7 +44,7 @@ import {
 } from '../sim/game';
 import { efficiency } from '../sim/needs';
 import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
-import { describe, inspectAt, type Card } from './inspect';
+import { cardTile, describe, inspectAt, type Card } from './inspect';
 import { floorIcon, heldIcon, itemIcon, structIcon } from './icons';
 import { beep, isMuted, setMuted } from './sound';
 import { Game as GameClass } from '../sim/game';
@@ -127,6 +127,7 @@ const PAGE_TITLE: Record<string, string> = {
   'b-station': 'BANCADAS',
   'b-mine': 'MINA',
   'b-defense': 'DEFESA',
+  'b-attract': 'ATRAIR GENTE',
   zones: 'ZONAS',
   military: 'MILITARES',
 };
@@ -140,6 +141,8 @@ const STANCE_HELP: Record<Stance, string> = {
 };
 
 const MAX_COLONISTS_UI = 12;
+/** Itens que deixam a colônia mais atraente: recrutamento, beleza e cultura. */
+const ATTRACT_KEYS = ['recruit_board', 'bookshelf', 'banner', 'fountain', 'statue', 'crystal_statue', 'flowerpot', 'rug'];
 const $ = (id: string) => document.getElementById(id)!;
 const bar = (v: number, color: string) =>
   `<div class="bar"><div style="width:${Math.max(0, Math.min(100, v))}%;background:${color}"></div></div>`;
@@ -249,7 +252,7 @@ export class Hud {
         b.name,
         BUILD_ICON[b.key] ?? '🏠',
         { kind: 'build', struct: floors ? FLOOR_BASE + b.id : b.id },
-        costText(b.cost),
+        costText(b.cost) + (b.size && (b.size[0] > 1 || b.size[1] > 1) ? ` · ${b.size[0]}×${b.size[1]}` : ''),
         floors ? floorIcon(b.id) : structIcon(b.id),
       ),
     );
@@ -291,6 +294,7 @@ export class Hud {
           sub('Móveis', '🛏️', 'b-furniture'),
           sub('Decoração', '🪴', 'b-deco'),
           sub('Bancadas', '🛠️', 'b-station'),
+          sub('Atrair gente', '📣', 'b-attract'),
           sub('Defesa', '🏰', 'b-defense'),
           sub('Mina', '⛏️', 'b-mine'),
         ],
@@ -299,6 +303,7 @@ export class Hud {
       'b-floor': { parent: 'build', items: [back('build'), ...this.buildItems(() => true, true)] },
       'b-furniture': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'furniture')] },
       'b-deco': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'deco')] },
+      'b-attract': { parent: 'build', items: [back('build'), ...this.buildItems((b) => ATTRACT_KEYS.includes(b.key))] },
       'b-defense': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'defense')] },
       'b-mine': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'mine' && !b.hidden)] },
       'b-station': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'station')] },
@@ -413,7 +418,13 @@ export class Hud {
     ui.drag = null;
     ui.commandFor = null;
     $('banner').classList.toggle('show', !!t);
-    if (t) $('banner-text').textContent = `${toolLabel(t)}: ${t.kind === 'rally' ? 'toque no mapa' : 'arraste sobre o mapa'}`;
+    if (t) {
+      const sz = t.kind === 'build' && t.struct < 100 ? buildable(t.struct).size : undefined;
+      $('banner-text').textContent =
+        sz && (sz[0] > 1 || sz[1] > 1)
+          ? `${toolLabel(t)} (${sz[0]}×${sz[1]}): toque no canto superior esquerdo`
+          : `${toolLabel(t)}: ${t.kind === 'rally' || t.kind === 'patrol' ? 'toque no mapa' : 'arraste sobre o mapa'}`;
+    }
   }
 
   /** Próximo toque no mapa escolhe o alvo da ordem para este colono. */
@@ -443,7 +454,7 @@ export class Hud {
       this.setTool(null);
       if (g.world.inBounds(tx, ty)) {
         this.hooks.ping(tx, ty, '#ffe27a');
-        this.openCommandOptions(id, g.world.index(tx, ty));
+        this.openCommandOptions(id, cardTile(g, g.world.index(tx, ty)));
       }
       return;
     }
@@ -456,7 +467,7 @@ export class Hud {
     const g = this.game;
     const sel = ui.sel;
     if (!sel) return;
-    const idx = sel.type === 'tile' ? sel.idx : -1;
+    const idx = sel.type === 'tile' ? cardTile(g, sel.idx) : -1;
     if (act === 'huntMark' || act === 'huntCancel') {
       const an = g.animals.find((k) => k.id === (sel as { id: number }).id);
       if (an) {
@@ -870,7 +881,7 @@ export class Hud {
         row('Inimigos mortos', String(g.stats.kills)) +
         row('Níveis alcançados', String(g.mission.level)) +
         row('Tempo gasto', `${dayNumber(g.tick)} dia(s)`) +
-        `<p class="hint">Novos colonos chegam conforme a atratividade (camas livres, humor, comida, beleza, defesas, Quadro de recrutamento). Viajantes sem cama livre pedem sua aprovação (👤).</p>`;
+        `<p class="hint">Novos colonos chegam conforme a atratividade (camas livres, humor, comida, beleza, defesas, Quadro de recrutamento — veja Construir → Atrair gente). Viajantes sem cama livre pedem sua aprovação (👤).</p>`;
     } else if (this.tab === 'stock') {
       const counts = g.countAll();
       const groups = CAT_ORDER.map((cat) => {

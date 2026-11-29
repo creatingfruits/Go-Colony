@@ -1,5 +1,4 @@
 import {
-  STRUCT_TOP,
   TILE,
   TREE_BASE_X,
   TREE_BASE_Y,
@@ -14,6 +13,7 @@ import {
   hash2,
   itemSprite,
   structSprite,
+  structMetrics,
   treeSprites,
   type EnemyArt,
   drawAnimal,
@@ -230,7 +230,7 @@ export class Renderer {
     ctx.lineCap = 'round';
     ctx.setTransform(scale, 0, 0, scale, -ox, -oy);
 
-    const x0 = Math.max(reg.x0, Math.floor(camera.x / TILE) - 1);
+    const x0 = Math.max(reg.x0, Math.floor(camera.x / TILE) - 2);
     const y0 = Math.max(0, Math.floor(camera.y / TILE) - 2);
     const x1 = Math.min(reg.x1 - 1, Math.ceil((camera.x + this.viewW / camera.zoom) / TILE));
     const y1 = Math.min(world.height - 1, Math.ceil((camera.y + this.viewH / camera.zoom) / TILE) + 2);
@@ -258,6 +258,7 @@ export class Renderer {
     const progress: Array<[number, number, number]> = [];
 
     // Camada 1: água viva, pisos, zonas, plantações, estruturas, itens, marcações.
+    const structs: number[] = [];
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const i = world.index(x, y);
@@ -303,59 +304,80 @@ export class Renderer {
           }
         }
 
+        if (world.structure[i] && (world.anchor[i] === 0 || world.anchor[i] - 1 === i)) structs.push(i);
+
+      }
+    }
+
+    // Estruturas (inclusive móveis de vários tiles) por cima do chão, na ordem das linhas.
+    structs.sort((p, q) => p - q);
+    for (const i of structs) {
+      const x = i % world.width;
+      const y = Math.floor(i / world.width);
+      const wx = x * TILE;
+      const wy = y * TILE;
+      {
         const s = world.structure[i];
-        if (s) {
-          const def = STRUCTS[s];
-          // sombra e sprite
-          if (def.blocks) {
-            ctx.fillStyle = 'rgba(0,0,0,0.18)';
-            ctx.fillRect(wx + 1, wy + TILE - 1, TILE, 1.4);
-          }
-          blit(ctx, structSprite(s), wx, wy - STRUCT_TOP);
-          const hp = game.structHp.get(i);
-          if (hp !== undefined && hp < def.hp * 0.7) blit(ctx, crackSprite(hp < def.hp * 0.35 ? 3 : 2), wx, wy);
-          if (def.light) {
-            const flick = 1 + 0.08 * Math.sin(T * 9 + i);
-            lights.push([wx + 8, wy + 8, def.light * TILE * flick, def.station ? 0.9 : 0.8]);
-            if (def.warm || def.key === 'torch' || def.key === 'furnace' || def.key === 'smithy' || def.key === 'campfire') {
-              const f = 0.5 + 0.5 * Math.sin(T * 11 + i);
-              ctx.fillStyle = `rgba(255,${190 + f * 50},80,${0.2 + f * 0.25})`;
-              ctx.beginPath();
-              ctx.ellipse(wx + 8, wy + (def.key === 'torch' ? 4 : 11), 2.6, 2, 0, 0, Math.PI * 2);
-              ctx.fill();
-              if (Math.random() < 0.035) this.effects.consume([{ k: 'hit', x: x + 0.5, y: y + 0.4, mat: 'smelt' }]);
-            }
-          }
-          if (s === CHEST_ID) {
-            // Enchimento do baú (barrinha) e, se for pessoal, o dono.
-            const n = game.chests.get(i)?.length ?? 0;
-            if (n > 0) this.bar(wx + 3, wy + 2.5, TILE - 6, n / CHEST_SLOTS, n >= CHEST_SLOTS ? '#ff6a5a' : '#8fd0ff');
-            const co = game.chestOwner(i);
-            const cc = co >= 0 ? byId.get(co) : undefined;
-            if (cc) {
-              ctx.beginPath();
-              ctx.arc(wx + 13, wy + 2.4, 1.6, 0, Math.PI * 2);
-              ctx.fillStyle = this.lookOf(cc).shirt;
-              ctx.fill();
-              ctx.lineWidth = 0.6;
-              ctx.strokeStyle = '#fff';
-              ctx.stroke();
-            }
-          }
-          const owner = def.comfort ? game.bedOwner.get(i) : undefined;
-          const oc = owner !== undefined ? byId.get(owner) : undefined;
-          if (oc) {
+        const def = STRUCTS[s];
+        const legacy = world.anchor[i] === 0;
+        const m = structMetrics(s, legacy);
+        // sombra e sprite
+        if (def.blocks) {
+          ctx.fillStyle = 'rgba(0,0,0,0.18)';
+          ctx.fillRect(wx + 1, wy + m.h * TILE - 1, m.w * TILE, 1.4);
+        }
+        blit(ctx, structSprite(s, legacy), wx, wy - m.top);
+        const hp = game.structHp.get(i);
+        if (hp !== undefined && hp < def.hp * 0.7) blit(ctx, crackSprite(hp < def.hp * 0.35 ? 3 : 2), wx, wy);
+        if (def.light) {
+          const flick = 1 + 0.08 * Math.sin(T * 9 + i);
+          lights.push([wx + m.w * 8, wy + m.h * 8, def.light * TILE * flick, def.station ? 0.9 : 0.8]);
+          if (def.warm || def.key === 'torch' || def.key === 'furnace' || def.key === 'smithy' || def.key === 'campfire') {
+            const f = 0.5 + 0.5 * Math.sin(T * 11 + i);
+            ctx.fillStyle = `rgba(255,${190 + f * 50},80,${0.2 + f * 0.25})`;
             ctx.beginPath();
-            ctx.arc(wx + 13, wy + 3, 1.9, 0, Math.PI * 2);
-            ctx.fillStyle = this.lookOf(oc).shirt;
+            ctx.ellipse(wx + 8, wy + (def.key === 'torch' ? 4 : 11), 2.6, 2, 0, 0, Math.PI * 2);
             ctx.fill();
-            ctx.lineWidth = 0.7;
-            ctx.strokeStyle = '#fff';
-            ctx.stroke();
-            notes.push([oc.name, wx + 8, wy - 1]);
+            if (Math.random() < 0.035) this.effects.consume([{ k: 'hit', x: x + 0.5, y: y + 0.4, mat: 'smelt' }]);
           }
         }
+        if (s === CHEST_ID) {
+          // Enchimento do baú (barrinha) e, se for pessoal, o dono.
+          const n = game.chests.get(i)?.length ?? 0;
+          if (n > 0) this.bar(wx + 3, wy + 2.5, TILE - 6, n / CHEST_SLOTS, n >= CHEST_SLOTS ? '#ff6a5a' : '#8fd0ff');
+          const co = game.chestOwner(i);
+          const cc = co >= 0 ? byId.get(co) : undefined;
+          if (cc) {
+            ctx.beginPath();
+            ctx.arc(wx + 13, wy + 2.4, 1.6, 0, Math.PI * 2);
+            ctx.fillStyle = this.lookOf(cc).shirt;
+            ctx.fill();
+            ctx.lineWidth = 0.6;
+            ctx.strokeStyle = '#fff';
+            ctx.stroke();
+          }
+        }
+        const owner = def.comfort ? game.bedOwner.get(i) : undefined;
+        const oc = owner !== undefined ? byId.get(owner) : undefined;
+        if (oc) {
+          ctx.beginPath();
+          ctx.arc(wx + 13, wy + 3, 1.9, 0, Math.PI * 2);
+          ctx.fillStyle = this.lookOf(oc).shirt;
+          ctx.fill();
+          ctx.lineWidth = 0.7;
+          ctx.strokeStyle = '#fff';
+          ctx.stroke();
+          notes.push([oc.name, wx + 8, wy - 1]);
+        }
+      }
 
+    }
+
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const i = world.index(x, y);
+        const wx = x * TILE;
+        const wy = y * TILE;
         const bp = game.blueprints.get(i);
         if (bp) this.drawBlueprint(bp, x, y, T, notes, lw);
 
@@ -650,7 +672,10 @@ export class Renderer {
     const wy = y * TILE;
     const isFloor = bp.kind >= 100;
     const spr = isFloor ? floorSprite(bp.kind - 100) : structSprite(bp.kind);
-    const oy = isFloor ? 0 : -STRUCT_TOP;
+    const m = isFloor ? { w: 1, h: 1, top: 0 } : structMetrics(bp.kind);
+    const oy = -m.top;
+    const bw = TILE * m.w;
+    const bh = TILE * m.h;
     const types = Object.keys(bp.need);
     const ready = types.every((t) => (bp.have[t] ?? 0) >= (bp.need[t] ?? 0));
     const needTotal = types.reduce((s, t) => s + (bp.need[t] ?? 0), 0);
@@ -663,19 +688,19 @@ export class Renderer {
       if (p > 0) {
         ctx.save();
         ctx.beginPath();
-        ctx.rect(wx - 1, wy + oy + (TILE + STRUCT_TOP) * (1 - p), TILE + 2, (TILE + STRUCT_TOP) * p + 1);
+        ctx.rect(wx - 1, wy + oy + (bh + m.top) * (1 - p), bw + 2, (bh + m.top) * p + 1);
         ctx.clip();
         blit(ctx, spr, wx, wy + oy);
         ctx.restore();
       }
-      this.bar(wx + 2, wy - 3, TILE - 4, p, '#7dff9a');
+      this.bar(wx + 2, wy - 3, bw - 4, p, '#7dff9a');
     } else {
-      this.bar(wx + 2, wy - 3, TILE - 4, haveTotal / needTotal, '#6fb7ff');
-      notes.push([`${haveTotal}/${needTotal}`, wx + 8, wy - 5]);
+      this.bar(wx + 2, wy - 3, bw - 4, haveTotal / needTotal, '#6fb7ff');
+      notes.push([`${haveTotal}/${needTotal}`, wx + bw / 2, wy - 5]);
       const t0 = types.find((t) => (bp.have[t] ?? 0) < (bp.need[t] ?? 0));
       if (t0) {
         ctx.globalAlpha = 0.9;
-        blit(ctx, itemSprite(t0), wx + 4, wy + 4, 8, 8);
+        blit(ctx, itemSprite(t0), wx + bw / 2 - 4, wy + bh / 2 - 4, 8, 8);
         ctx.globalAlpha = 1;
       }
     }
@@ -683,7 +708,7 @@ export class Renderer {
     ctx.globalAlpha = 0.6 + 0.4 * Math.sin(T * 4 + x);
     ctx.lineWidth = lw * 1.4;
     ctx.setLineDash([3, 2]);
-    ctx.strokeRect(wx + 0.5, wy + 0.5, TILE - 1, TILE - 1);
+    ctx.strokeRect(wx + 0.5, wy + 0.5, bw - 1, bh - 1);
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
   }
@@ -990,11 +1015,18 @@ export class Renderer {
     const pulse = 0.6 + 0.4 * Math.sin(T * 6);
     if (sel.type === 'tile') {
       const w = game.world;
-      const x = (sel.idx % w.width) * TILE;
-      const y = Math.floor(sel.idx / w.width) * TILE;
+      const ba = game.bpAnchor(sel.idx);
+      let tiles = ba >= 0 ? game.footprintAt(ba) : game.items.has(sel.idx) ? [] : w.footprint(sel.idx);
+      if (tiles.length === 0) tiles = [sel.idx];
+      const xs = tiles.map((t) => t % w.width);
+      const ys = tiles.map((t) => Math.floor(t / w.width));
+      const x = Math.min(...xs) * TILE;
+      const y = Math.min(...ys) * TILE;
+      const bw = (Math.max(...xs) - Math.min(...xs) + 1) * TILE;
+      const bh = (Math.max(...ys) - Math.min(...ys) + 1) * TILE;
       ctx.strokeStyle = `rgba(255,255,255,${pulse})`;
       ctx.lineWidth = 2 * lw;
-      ctx.strokeRect(x - 0.5, y - 0.5, TILE + 1, TILE + 1);
+      ctx.strokeRect(x - 0.5, y - 0.5, bw + 1, bh + 1);
     } else if (sel.type === 'colonist') {
       const c = game.colonists.find((k) => k.id === sel.id);
       if (!c) return;

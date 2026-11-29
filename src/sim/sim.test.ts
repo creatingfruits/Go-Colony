@@ -2157,3 +2157,177 @@ describe('prioridade de trabalho', () => {
     expect(c.task?.kind === 'mine' || g.world.designation[rock] === 0).toBe(true);
   });
 });
+
+describe('móveis grandes, obras sobre itens e cadeira na bancada', () => {
+  const clear = (g: Game, x: number, y: number, r = 6) => {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const i = g.world.index(x + dx, y + dy);
+        g.world.tiles[i] = Tile.Grass;
+        g.world.trees[i] = 0;
+        g.world.ore[i] = 0;
+        g.world.structure[i] = 0;
+        g.world.anchor[i] = 0;
+        g.world.zone[i] = 0;
+      }
+    }
+  };
+  const solo = (g: Game, id = 0) => {
+    const c = g.colonists[id];
+    for (const k of g.colonists) {
+      k.equipCheck = Infinity;
+      k.stashAt = Infinity;
+      if (k !== c) {
+        k.x = k.fx = 10;
+        for (const wt of Object.keys(k.work)) k.work[wt as keyof typeof k.work] = 0;
+      }
+    }
+    return c;
+  };
+
+  it('uma cama ocupa 1×2 e uma mesa 2×1; a obra cobre todos os tiles', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    clear(g, cx, cy);
+    const bed = S('bed_wood');
+    const r = g.placeBlueprint(bed, { x0: cx + 2, y0: cy + 2, x1: cx + 2, y1: cy + 2 });
+    expect(r.placed).toBe(1);
+    const a = g.world.index(cx + 2, cy + 2);
+    expect(g.footprintAt(a)).toEqual([a, a + g.world.width]);
+    expect(g.bpAnchor(a + g.world.width)).toBe(a);
+    // Sobrepor a mesma obra não vale; ao lado, sim.
+    expect(g.placeBlueprint(bed, { x0: cx + 2, y0: cy + 3, x1: cx + 2, y1: cy + 3 }).placed).toBe(0);
+    expect(g.placeBlueprint(S('workbench'), { x0: cx + 4, y0: cy, x1: cx + 4, y1: cy }).placed).toBe(1);
+    const t = g.world.index(cx + 4, cy);
+    expect(g.footprintAt(t)).toEqual([t, t + 1]);
+  });
+
+  it('arrastar um retângulo coloca várias peças em grade e cancelar libera os tiles', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    clear(g, cx, cy);
+    const r = g.placeBlueprint(S('bed_hay'), { x0: cx, y0: cy, x1: cx + 3, y1: cy + 3 });
+    expect(r.placed).toBe(8); // 4 colunas × 2 camas de altura
+    const a = g.world.index(cx, cy);
+    g.cancelBlueprint(a + g.world.width); // cancelar por qualquer tile da peça
+    expect(g.blueprints.has(a)).toBe(false);
+    expect(g.bpAnchor(a)).toBe(-1);
+    expect(g.bpAnchor(a + g.world.width)).toBe(-1);
+  });
+
+  it('colonos constroem o móvel grande: todos os tiles ficam ocupados e a bancada conta uma vez', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    clear(g, cx, cy);
+    g.items.clear();
+    g.placeItem('wood', 20, cx - 2, cy);
+    const c = solo(g);
+    c.x = c.fx = cx;
+    c.y = c.fy = cy;
+    for (const wt of Object.keys(c.work)) c.work[wt as keyof typeof c.work] = wt === 'build' || wt === 'haul' ? 1 : 0;
+    g.items.clear();
+    g.placeItem('wood', 20, cx - 2, cy);
+    expect(g.placeBlueprint(S('workbench'), { x0: cx + 2, y0: cy, x1: cx + 2, y1: cy }).placed).toBe(1);
+    run(g, 900);
+    const w = g.world;
+    const a = w.index(cx + 2, cy);
+    expect(w.structure[a]).toBe(S('workbench'));
+    expect(w.structure[a + 1]).toBe(S('workbench'));
+    expect(w.anchorOf(a + 1)).toBe(a);
+    expect(g.cache.station.filter((i) => i === a || i === a + 1)).toEqual([a]);
+    expect(w.isWalkable(cx + 3, cy)).toBe(false); // a segunda metade também bloqueia
+  });
+
+  it('demolir qualquer metade remove o móvel inteiro e devolve o custo uma vez', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    clear(g, cx, cy);
+    g.items.clear();
+    const w = g.world;
+    const a = w.index(cx + 1, cy + 1);
+    w.structure[a] = S('mill');
+    w.structure[a + 1] = S('mill');
+    w.structure[a + w.width] = S('mill');
+    w.structure[a + w.width + 1] = S('mill');
+    for (const t of [a, a + 1, a + w.width, a + w.width + 1]) w.anchor[t] = a + 1;
+    g.refreshCache();
+    expect(g.cache.station).toContain(a);
+    expect(g.demolish(a + w.width + 1)).toBe(true);
+    for (const t of [a, a + 1, a + w.width, a + w.width + 1]) {
+      expect(w.structure[t]).toBe(0);
+      expect(w.anchor[t]).toBe(0);
+    }
+    const wood = [...g.items.values()].filter((it) => it.type === 'wood').reduce((n, it) => n + it.count, 0);
+    expect(wood).toBe(STRUCTS[S('mill')].cost.wood);
+  });
+
+  it('estruturas antigas (de um tile) continuam funcionando e salvar mantém os tiles', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    clear(g, cx, cy);
+    const w = g.world;
+    const old = w.index(cx + 5, cy + 5);
+    w.structure[old] = S('table'); // anchor 0: legado de 1×1
+    expect(w.footprint(old)).toEqual([old]);
+    const multi = w.index(cx - 4, cy);
+    for (const t of [multi, multi + 1]) {
+      w.structure[t] = S('table');
+      w.anchor[t] = multi + 1;
+    }
+    const h = new Game(920, g.snapshot());
+    expect(h.world.footprint(old)).toEqual([old]);
+    expect(h.world.footprint(multi + 1)).toEqual([multi, multi + 1]);
+  });
+
+  it('itens soltos não impedem a obra: o colono tira da frente e constrói', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    clear(g, cx, cy);
+    g.items.clear();
+    const c = solo(g);
+    c.x = c.fx = cx;
+    c.y = c.fy = cy;
+    for (const wt of Object.keys(c.work)) c.work[wt as keyof typeof c.work] = wt === 'build' || wt === 'haul' ? 1 : 0;
+    const spot = g.world.index(cx + 3, cy);
+    g.placeItem('stone', 12, cx + 3, cy);
+    g.placeItem('wood', 20, cx - 3, cy);
+    expect(g.items.has(spot)).toBe(true);
+    const r = g.placeBlueprint(S('wall_wood'), { x0: cx + 3, y0: cy, x1: cx + 3, y1: cy });
+    expect(r.placed).toBe(1);
+    run(g, 700);
+    expect(g.world.structure[spot]).toBe(S('wall_wood'));
+    expect(g.items.has(spot)).toBe(false);
+    const stone = [...g.items.values()].filter((it) => it.type === 'stone').reduce((n, it) => n + it.count, 0);
+    expect(stone).toBe(12); // a pedra não sumiu: foi para o lado
+  });
+
+  it('cadeira junto à bancada: o colono senta nela e produz mais rápido', () => {
+    const craftTicks = (withChair: boolean): number => {
+      const g = new Game(920);
+      const { cx, cy } = center(g);
+      clear(g, cx, cy);
+      g.items.clear();
+      const w = g.world;
+      const a = w.index(cx + 2, cy);
+      for (const t of [a, a + 1]) {
+        w.structure[t] = S('workbench');
+        w.anchor[t] = a + 1;
+      }
+      if (withChair) w.structure[w.index(cx + 2, cy + 1)] = S('chair');
+      g.refreshCache();
+      const c = solo(g);
+      c.x = c.fx = cx;
+      c.y = c.fy = cy + 3;
+      for (const wt of Object.keys(c.work)) c.work[wt as keyof typeof c.work] = wt === 'craft' ? 1 : 0;
+      g.placeItem('wood', 40, cx - 2, cy);
+      g.bills.set(a, [{ id: 1, recipe: 'club', mode: 'count', amount: 1, done: 0, paused: false }]);
+      let t = 0;
+      for (; t < 900 && !g.items.size || ![...g.items.values()].some((it) => it.type === 'club'); t++) g.step();
+      if (withChair) expect(g.world.structure[w.index(c.x, c.y)]).toBe(S('chair'));
+      return t;
+    };
+    const plain = craftTicks(false);
+    const seated = craftTicks(true);
+    expect(seated).toBeLessThan(plain);
+  });
+});

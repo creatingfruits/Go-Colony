@@ -146,6 +146,15 @@ function colonistCard(game: Game, c: Colonist): Card {
 const TILE_NAME = ['Grama', 'Terra', 'Pedra', 'Água funda', 'Areia', 'Água rasa', 'Chão de caverna'];
 const TILE_ICON = ['🌿', '🟫', '🪨', '💧', '🏖️', '💧', '🕳️'];
 
+/** Tocar em qualquer parte de um móvel grande ou de uma obra seleciona a peça inteira (pelo tile de referência). */
+export function cardTile(game: Game, idx: number): number {
+  const w = game.world;
+  if (game.items.has(idx)) return idx;
+  const b = game.bpAnchor(idx);
+  if (b >= 0) return b;
+  return w.structure[idx] ? w.anchorOf(idx) : idx;
+}
+
 function tileCard(game: Game, idx: number): Card {
   const w = game.world;
   const x = idx % w.width;
@@ -354,5 +363,5 @@ export function describe(game: Game, sel: Selection): Card | null {
       actions: [],
     };
   }
-  return tileCard(game, sel.idx);
+  return tileCard(game, cardTile(game, sel.idx));
 }

@@ -47,7 +47,7 @@ import { arriveCraft, completeCraft, tryCraft } from './craft';
 import { canUseBag, carryBonus, equipGear, findBetterGear, slotOf, toolPower, wear, weaponOf } from './gear';
 import { efficiency, moodFactors, walkSpeed } from './needs';
 import { findPath } from './pathfinding';
-import { BALLISTA_ID, POST_ID, TOWER_ID } from '../data/structs';
+import { BALLISTA_ID, CHAIR_ID, POST_ID, TOWER_ID, sizeOf } from '../data/structs';
 import { designateHunt, populateWildlife, respawnWildlife, spawnHerd, updateAnimal } from './wildlife';
 import { BOARD_ID, GATES, SCARECROW_ID } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS, CHEST_STOCK_RADIUS, presetAccepts } from './storage';
@@ -99,6 +99,8 @@ const TASK_WORK: Record<string, number> = { chop: CHOP_WORK, mine: MINE_WORK, fi
 
 /** Segundos de aviso antes de uma invasão (em ticks). */
 const RAID_WARNING_TICKS = 3600;
+/** Trabalhar sentado numa cadeira junto à bancada acelera a produção. */
+export const SEAT_BONUS = 1.3;
 
 const EMOTE: Partial<Record<TaskKind, { text: string; always: boolean }>> = {
   chop: { text: '🪓', always: false },
@@ -140,6 +142,8 @@ export class Game {
   weatherUntil = 0;
   nextEvent = DAY_TICKS * 3;
   turretCd = new Map<number, number>();
+  /** Tile → obra que o cobre (inclui os tiles extras de obras grandes). */
+  bpCover = new Map<number, number>();
   lastAmmoHint = -99999;
   /** Uma pilha por tile (chave = índice do tile). */
   items = new Map<number, Item>();
@@ -359,7 +363,7 @@ export class Game {
           const ny = y + dy;
           if (!w.isWalkable(nx, ny)) continue;
           const i = w.index(nx, ny);
-          if (w.crop[i] > 0 || this.blueprints.has(i) || w.structure[i] === CHEST_ID) continue;
+          if (w.crop[i] > 0 || this.bpCover.has(i) || w.structure[i] === CHEST_ID) continue;
           const it = this.items.get(i);
           if (!it) {
             const n = Math.min(remaining, max);
@@ -584,8 +588,9 @@ export class Game {
         } else if (what === 'cancel') {
           if (w.designation[i]) n++;
           w.designation[i] = 0;
-          if (this.blueprints.has(i)) {
-            this.cancelBlueprint(i);
+          const ba = this.bpAnchor(i);
+          if (ba >= 0) {
+            this.cancelBlueprint(ba);
             n++;
           }
         }
@@ -603,8 +608,10 @@ export class Game {
 
   /** Cancela uma obra e devolve os materiais já entregues. */
   cancelBlueprint(i: number): void {
+    i = this.bpAnchor(i) >= 0 ? this.bpAnchor(i) : i;
     const bp = this.blueprints.get(i);
     if (!bp) return;
+    for (const t of this.footprintAt(i)) this.bpCover.delete(t);
     this.blueprints.delete(i);
     const w = this.world;
     for (const t of Object.keys(bp.have)) {
@@ -616,8 +623,13 @@ export class Game {
   /** Demole uma estrutura e devolve os materiais. */
   demolish(i: number): boolean {
     const w = this.world;
+    i = w.anchorOf(i);
     const kind = w.structure[i];
     if (!kind || kind === MINE_ENTRANCE || kind === STAIRS) return false;
+    for (const t of w.footprint(i)) {
+      w.structure[t] = 0;
+      w.anchor[t] = 0;
+    }
     w.structure[i] = 0;
     this.structHp.delete(i);
     this.bills.delete(i);
@@ -678,7 +690,7 @@ export class Game {
           w.growth[i] = 0;
           n++;
         } else {
-          if (this.blueprints.has(i)) continue;
+          if (this.bpCover.has(i)) continue;
           if (w.zone[i] !== 2 || w.zoneCrop[i] !== crop) {
             w.crop[i] = 0;
             w.growth[i] = 0;
@@ -708,20 +720,41 @@ export class Game {
     const w = this.world;
     const def = buildable(kind);
     const isFloor = kind >= FLOOR_BASE;
+    const [sw, sh] = sizeOf(kind);
     const types = Object.keys(def.cost);
     let placed = 0;
     let lacking = false;
     let reason: string | undefined;
-    for (let y = r.y0; y <= r.y1 && !lacking; y++) {
-      for (let x = r.x0; x <= r.x1; x++) {
-        const i = w.index(x, y);
-        if (this.blueprints.has(i)) continue;
-        if (isFloor) {
-          const t = w.tiles[i];
-          if (t === Tile.Water || t === Tile.Shallow || t === Tile.Stone || w.trees[i] || w.floor[i] === kind - FLOOR_BASE) continue;
-        } else if (!w.isWalkable(x, y) || w.tiles[i] === Tile.Shallow || w.structure[i] || w.crop[i] || w.zone[i] === 2 || this.items.has(i)) {
-          continue;
+    // Móveis grandes: uma peça a cada (largura × altura) tiles do retângulo, ancorada no canto superior esquerdo.
+    for (let y = r.y0; y <= r.y1 && !lacking; y += sh) {
+      for (let x = r.x0; x <= r.x1; x += sw) {
+        const tiles: number[] = [];
+        let ok = true;
+        for (let dy = 0; dy < sh && ok; dy++) {
+          for (let dx = 0; dx < sw; dx++) {
+            const tx = x + dx;
+            const ty = y + dy;
+            if (!w.inBounds(tx, ty) || w.inCave(tx) !== w.inCave(x)) {
+              ok = false;
+              break;
+            }
+            const i = w.index(tx, ty);
+            if (this.bpCover.has(i)) {
+              ok = false;
+              break;
+            }
+            if (isFloor) {
+              const t = w.tiles[i];
+              if (t === Tile.Water || t === Tile.Shallow || t === Tile.Stone || w.trees[i] || w.floor[i] === kind - FLOOR_BASE) ok = false;
+            } else if (!w.isWalkable(tx, ty) || w.tiles[i] === Tile.Shallow || w.structure[i] || w.crop[i] || w.zone[i] === 2) {
+              // Itens soltos não impedem: o colono os tira da frente na hora de construir.
+              ok = false;
+            }
+            tiles.push(i);
+          }
         }
+        if (!ok) continue;
+        const i = w.index(x, y);
         if (kind === MINE_ENTRANCE) {
           if (this.mineBuilt || [...this.blueprints.values()].some((b) => b.kind === MINE_ENTRANCE)) {
             reason = 'Já existe uma mina';
@@ -747,12 +780,42 @@ export class Game {
           have: {},
           incoming: {},
         });
+        for (const t of tiles) this.bpCover.set(t, i);
         placed++;
         if (kind === MINE_ENTRANCE) break;
       }
       if (kind === MINE_ENTRANCE && placed) break;
     }
     return { placed, lacking, ...(placed === 0 && reason ? { reason } : {}) };
+  }
+
+  /** Obra que cobre este tile (o próprio ou o tile de referência de uma obra grande), ou -1. */
+  bpAnchor(i: number): number {
+    return this.bpCover.get(i) ?? -1;
+  }
+
+  /** Tiles de uma obra ou estrutura (para vizinhança e desenho). */
+  footprintAt(i: number): number[] {
+    const bp = this.blueprints.get(i);
+    if (bp) {
+      const [sw, sh] = sizeOf(bp.kind);
+      const w = this.world;
+      const out: number[] = [];
+      for (let dy = 0; dy < sh; dy++) for (let dx = 0; dx < sw; dx++) out.push(i + dy * w.width + dx);
+      return out;
+    }
+    return this.world.footprint(i);
+  }
+
+  /** Tira do caminho os itens soltos sobre a obra (vão para o tile livre mais próximo). */
+  private clearForBuild(anchor: number): void {
+    const w = this.world;
+    for (const t of this.footprintAt(anchor)) {
+      const it = this.items.get(t);
+      if (!it) continue;
+      this.items.delete(t);
+      this.placeItem(it.type, it.count, t % w.width, Math.floor(t / w.width), it.dur);
+    }
   }
 
   // ---- produções (bills)
@@ -1398,7 +1461,7 @@ export class Game {
         }
       }
       const s = w.structure[i];
-      if (s) {
+      if (s && (w.anchor[i] === 0 || w.anchor[i] - 1 === i)) {
         const def = STRUCTS[s];
         if (def.station) c.station.push(i);
         if (def.comfort) c.bed.push(i);
@@ -1523,7 +1586,8 @@ export class Game {
   /** Velocidade de trabalho: habilidade × estado do colono × ferramenta. */
   workRate(c: Colonist, kind: TaskKind, skill: Skill | null): number {
     const lvl = skill ? skillLevel(c.skills[skill]) : 0;
-    return (1 + lvl * 0.1) * efficiency(c).mult * toolPower(c, TOOL_FOR_TASK[kind]);
+    const seat = kind === 'craft' && this.world.structure[this.world.index(c.x, c.y)] === CHAIR_ID ? SEAT_BONUS : 1;
+    return (1 + lvl * 0.1) * efficiency(c).mult * toolPower(c, TOOL_FOR_TASK[kind]) * seat;
   }
 
   taskSkill(task: Task): Skill | null {
@@ -1775,16 +1839,27 @@ export class Game {
       const path = findPath(w, c.x, c.y, tx, ty);
       return path ? { sx: tx, sy: ty, path } : null;
     }
-    if (manhattan(c.x, c.y, tx, ty) === 1 && w.canPass(c.x, c.y)) return { sx: c.x, sy: c.y, path: [] };
-    const neigh = [
-      [tx + 1, ty],
-      [tx - 1, ty],
-      [tx, ty + 1],
-      [tx, ty - 1],
-    ]
-      .filter(([x, y]) => w.isWalkable(x, y))
-      .sort((a, b) => manhattan(c.x, c.y, a[0], a[1]) - manhattan(c.x, c.y, b[0], b[1]));
-    for (const [x, y] of neigh.slice(0, 2)) {
+    // Móveis grandes: qualquer tile vizinho de qualquer parte do móvel serve. Em bancadas,
+    // a cadeira à frente é o lugar preferido (o colono senta e trabalha mais rápido).
+    const foot = new Set(this.footprintAt(i).length ? this.footprintAt(i) : [i]);
+    const station = !!STRUCTS[w.structure[i]]?.station;
+    const seen = new Set<number>();
+    const neigh: Array<[number, number]> = [];
+    for (const t of foot) {
+      const fx = t % w.width;
+      const fy = Math.floor(t / w.width);
+      for (const [x, y] of [[fx + 1, fy], [fx - 1, fy], [fx, fy + 1], [fx, fy - 1]]) {
+        if (!w.inBounds(x, y)) continue;
+        const n = w.index(x, y);
+        if (foot.has(n) || seen.has(n) || !w.isWalkable(x, y)) continue;
+        seen.add(n);
+        neigh.push([x, y]);
+      }
+    }
+    const score = (x: number, y: number): number => manhattan(c.x, c.y, x, y) - (station && w.structure[w.index(x, y)] === CHAIR_ID ? 8 : 0);
+    neigh.sort((a, b) => score(a[0], a[1]) - score(b[0], b[1]));
+    if (neigh.length > 0 && neigh[0][0] === c.x && neigh[0][1] === c.y) return { sx: c.x, sy: c.y, path: [] };
+    for (const [x, y] of neigh.slice(0, 3)) {
       const path = findPath(w, c.x, c.y, x, y);
       if (path) return { sx: x, sy: y, path };
     }
@@ -2477,6 +2552,11 @@ export class Game {
       case 'build': {
         const bp = this.blueprints.get(i);
         if (!bp || !bpReady(bp)) return this.abortTask(c);
+        // Itens soltos sobre a obra são tirados do caminho antes de começar.
+        if (this.footprintAt(i).some((t) => this.items.has(t))) {
+          this.clearForBuild(i);
+          this.emit({ k: 'gain', x: c.x + 0.5, y: c.y - 0.3, text: 'Limpou o local', color: '#cfd6e0' });
+        }
         break;
       }
       case 'craft':
@@ -2737,9 +2817,15 @@ export class Game {
       case 'build': {
         const bp = this.blueprints.get(i);
         if (bp) {
+          this.clearForBuild(i);
+          const tiles = this.footprintAt(i);
+          for (const t of tiles) this.bpCover.delete(t);
           if (bp.kind >= FLOOR_BASE) w.floor[i] = bp.kind - FLOOR_BASE;
           else {
-            w.structure[i] = bp.kind;
+            for (const t of tiles) {
+              w.structure[t] = bp.kind;
+              w.anchor[t] = tiles.length > 1 ? i + 1 : 0;
+            }
             this.structHp.delete(i);
           }
           this.blueprints.delete(i);
@@ -2885,6 +2971,7 @@ export class Game {
         zoneCrop: w.zoneCrop.slice(),
         crop: w.crop.slice(),
         growth: w.growth.slice(),
+        anchor: w.anchor.slice(),
       },
       items: [...this.items.values()].map((it) => ({ ...it })),
       blueprints: [...this.blueprints].map(([i, b]) => [
@@ -2945,6 +3032,7 @@ export class Game {
     w.zoneCrop.set(s.world.zoneCrop);
     w.crop.set(s.world.crop);
     w.growth.set(s.world.growth);
+    if (s.world.anchor) w.anchor.set(s.world.anchor);
     this.tick = s.tick;
     this.speed = s.speed;
     this.rng = new Random(s.rng);
@@ -2952,6 +3040,8 @@ export class Game {
     this.blueprints = new Map(
       s.blueprints.map(([i, b]) => [i, { ...b, need: { ...b.need }, have: { ...b.have }, incoming: {} }]),
     );
+    this.bpCover.clear();
+    for (const i of this.blueprints.keys()) for (const t of this.footprintAt(i)) this.bpCover.set(t, i);
     this.bills = new Map(s.bills.map(([i, list]) => [i, list.map((b) => ({ ...b }))]));
     this.structHp = new Map(s.structHp);
     this.bedOwner = new Map(s.beds);

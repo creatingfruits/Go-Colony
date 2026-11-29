@@ -622,13 +622,74 @@ function mixTone(base: string, t: number): string {
   return shade(base, 0.9 + t * 0.2);
 }
 
-/** Estrutura em cache (16 × 20; o tile ocupa y = 4..20). */
-export function structSprite(kind: number): HTMLCanvasElement {
+/** Cama de casal vertical: travesseiros no topo, coberta com dobra e pés na ponta (16 × 32). */
+const bedTall = (kind: 'hay' | 'wood' | 'comfy'): Draw => (ctx, c1, c2) => {
+  const H = 31;
+  rbox(ctx, 0.8, 1, 14.4, H, 1.8, kind === 'hay' ? c1 : c2, 0.9);
+  if (kind === 'hay') {
+    for (let k = 0; k < 40; k++) {
+      const x = 1.8 + hash2(k, 1) * 12;
+      const y = 3 + hash2(k, 2) * 27;
+      lin(ctx, x, y, x + 1.8, y - 0.8 + hash2(k, 3) * 1.4, hash2(k, 4) > 0.5 ? c2 : '#f0e0a0', 0.4);
+    }
+    rbox(ctx, 3, 3, 10, 6, 1.6, '#f4eedc', 0.6);
+    rbox(ctx, 2.4, 11, 11.2, 17, 1.6, shade(c1, 0.92), 0.6, false);
+    return;
+  }
+  rbox(ctx, 1.8, 2, 12.4, H - 2, 1.2, kind === 'wood' ? '#efe6d4' : '#f4ecd8', 0.5);
+  if (kind === 'comfy') {
+    rbox(ctx, 2.4, 3, 5.2, 5.2, 1.8, '#fffaf0', 0.6);
+    rbox(ctx, 8.4, 3, 5.2, 5.2, 1.8, '#fffaf0', 0.6);
+  } else rbox(ctx, 3, 3, 10, 5.6, 1.8, '#fffaf0', 0.6);
+  rbox(ctx, 1.8, 11, 12.4, 20, 1.2, c1, 0.7);
+  lin(ctx, 2.4, 12.6, 13.6, 12.6, kind === 'comfy' ? '#e8c060' : shade(c1, 1.35), 0.7);
+  lin(ctx, 2.4, 16, 13.6, 16, shade(c1, 1.25), 0.4);
+  for (let y = 18; y < 30; y += 3.4) for (let x = 4; x < 13; x += 3.2) dot(ctx, x + (y % 2), y, 0.35, shade(c1, kind === 'comfy' ? 1.4 : 0.8));
+  rbox(ctx, 0.8, 29.4, 14.4, 2.8, 1, c2, 0.8);
+  gloss(ctx, 3, 3.6, 3, 0.8, 0.5);
+};
+const TALL: Record<string, Draw> = { bed_hay: bedTall('hay'), bed_wood: bedTall('wood'), bed_comfy: bedTall('comfy') };
+/** Estruturas de 2x2 reaproveitam o desenho ampliado; as de 2x1 são duas peças coladas (a segunda espelhada). */
+const SCALED = new Set(['mill', 'fountain']);
+
+export interface StructMetrics {
+  /** Tiles de largura e altura. */
+  w: number;
+  h: number;
+  /** Altura extra desenhada acima do tile de cima. */
+  top: number;
+}
+
+/** Medidas de uma estrutura. `legacy` = salvo antigo, de um tile só. */
+export function structMetrics(kind: number, legacy = false): StructMetrics {
   const def = STRUCTS[kind];
-  return cached(`struct:${kind}`, 16, STRUCT_H, (ctx) => {
-    ctx.translate(0, STRUCT_TOP);
+  const [w, h] = legacy ? [1, 1] : def.size ?? [1, 1];
+  return { w, h, top: !legacy && SCALED.has(def.key) ? STRUCT_TOP * 2 : STRUCT_TOP };
+}
+
+/** Estrutura em cache (16w × 16h + topo; o primeiro tile fica logo abaixo do topo). */
+export function structSprite(kind: number, legacy = false): HTMLCanvasElement {
+  const def = STRUCTS[kind];
+  const m = structMetrics(kind, legacy);
+  return cached(`struct:${kind}:${legacy ? 1 : 0}`, 16 * m.w, 16 * m.h + m.top, (ctx) => {
+    ctx.translate(0, m.top);
     const draw = DRAW[def.key] ?? DRAW[def.emblem ?? ''] ?? DRAW.workbench;
-    draw(ctx, def.c1, def.c2);
+    if (m.w === 1 && m.h === 1) {
+      draw(ctx, def.c1, def.c2);
+    } else if (TALL[def.key]) {
+      TALL[def.key](ctx, def.c1, def.c2);
+    } else if (SCALED.has(def.key)) {
+      ctx.scale(m.w, m.h);
+      draw(ctx, def.c1, def.c2);
+    } else {
+      // Peças lado a lado, a da direita espelhada.
+      draw(ctx, def.c1, def.c2);
+      ctx.save();
+      ctx.translate(16 * m.w, 0);
+      ctx.scale(-1, 1);
+      draw(ctx, def.c1, def.c2);
+      ctx.restore();
+    }
   });
 }
 

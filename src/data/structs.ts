@@ -25,6 +25,8 @@ export interface Buildable {
   speed?: number;
   /** Não aparece nos menus de construção. */
   hidden?: boolean;
+  /** Tiles ocupados [largura, altura]; o tile de referência é o canto superior esquerdo. */
+  size?: [number, number];
   /** Cores do desenho. */
   c1: string;
   c2: string;
@@ -136,6 +138,30 @@ export const BOARD_ID = 78;
 export const POST_ID = 75;
 export const SPIKES_ID = 76;
 export const BALLISTA_ID = 77;
+
+/** Móveis e bancadas ocupam mais de um tile. */
+const SIZES: Record<string, [number, number]> = {
+  bed_hay: [1, 2],
+  bed_wood: [1, 2],
+  bed_comfy: [1, 2],
+  table: [2, 1],
+  bookshelf: [2, 1],
+  fountain: [2, 2],
+  workbench: [2, 1],
+  sawmill: [2, 1],
+  smithy: [2, 1],
+  kitchen: [2, 1],
+  mill: [2, 2],
+  loom: [2, 1],
+  tannery: [2, 1],
+  masonry: [2, 1],
+  brewery: [2, 1],
+  medbench: [2, 1],
+};
+for (const s of Object.values(STRUCTS)) if (SIZES[s.key]) s.size = SIZES[s.key];
+/** Largura e altura (em tiles) de uma estrutura ou piso. */
+export const sizeOf = (kind: number): [number, number] => (kind >= FLOOR_BASE ? [1, 1] : STRUCTS[kind]?.size ?? [1, 1]);
+export const CHAIR_ID = 24;
 
 export const STRUCT_LIST: Buildable[] = Object.values(STRUCTS).filter((s) => !s.hidden);
 export const MINE_ENTRANCE = 60;
