@@ -50,6 +50,7 @@ import { efficiency } from '../sim/needs';
 import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { cardTile, describe, inspectAt, type Card } from './inspect';
 import { floorIcon, heldIcon, itemIcon, structIcon } from './icons';
+import { infoButton, infoHtml } from './info';
 import { beep } from './sound';
 import { sfx, setVolume } from './audio';
 import { resetSettings, setSetting, settings, type Settings } from './settings';
@@ -65,6 +66,8 @@ interface MenuItem {
   run: () => void;
   active?: () => boolean;
   back?: boolean;
+  /** Referência do botão ℹ️ do item. */
+  info?: string;
 }
 
 type Tab = 'status' | 'stock' | 'units' | 'stats';
@@ -237,6 +240,12 @@ export class Hud {
       this.camera.centerOn(c.x, c.y, v.w, v.h);
     });
     $('card-x').addEventListener('click', () => (ui.sel = null));
+    const onInfo = (e: Event): void => {
+      const inf = (e.target as HTMLElement).closest<HTMLElement>('[data-info]');
+      if (inf) this.openInfo(inf.dataset.info!);
+    };
+    $('card-body').addEventListener('click', onInfo);
+    $('topbar').addEventListener('click', onInfo);
     $('card-actions').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-card]');
       if (el) this.cardAction(el.dataset.card!);
@@ -244,6 +253,11 @@ export class Hud {
     $('modal').addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
       if (t.id === 'modal') return this.closeModal();
+      const inf = t.closest<HTMLElement>('[data-info]');
+      if (inf) {
+        e.stopPropagation();
+        return this.openInfo(inf.dataset.info!);
+      }
       const el = t.closest<HTMLElement>('[data-act]');
       if (!el) return;
       const act = el.dataset.act!;
@@ -256,8 +270,8 @@ export class Hud {
 
   // ------------------------------------------------------------ menu lateral
 
-  private tool(label: string, icon: string, t: Tool, hint?: string, sprite?: string): MenuItem {
-    return { label, icon, sprite, hint, run: () => this.setTool(t), active: () => sameTool(ui.tool, t) };
+  private tool(label: string, icon: string, t: Tool, hint?: string, sprite?: string, info?: string): MenuItem {
+    return { label, icon, sprite, hint, info, run: () => this.setTool(t), active: () => sameTool(ui.tool, t) };
   }
 
   private buildItems(filter: (b: Buildable) => boolean, floors = false): MenuItem[] {
@@ -269,6 +283,7 @@ export class Hud {
         { kind: 'build', struct: floors ? FLOOR_BASE + b.id : b.id },
         costText(b.cost) + (b.size && (b.size[0] > 1 || b.size[1] > 1) ? ` · ${b.size[0]}×${b.size[1]}` : ''),
         floors ? floorIcon(b.id) : structIcon(b.id),
+        floors ? `floor:${b.id}` : `struct:${b.id}`,
       ),
     );
   }
@@ -412,7 +427,15 @@ export class Hud {
     for (const item of this.pages()[name].items) {
       const el = document.createElement('button');
       if (item.back) el.classList.add('back');
-      el.addEventListener('click', item.run);
+      el.addEventListener('click', (e) => {
+        const i = (e.target as HTMLElement).closest<HTMLElement>('[data-info]');
+        if (i) {
+          e.stopPropagation();
+          this.openInfo(i.dataset.info!);
+          return;
+        }
+        item.run();
+      });
       menu.appendChild(el);
       this.items.push({ el, item });
     }
@@ -424,7 +447,7 @@ export class Hud {
       const label = typeof item.label === 'function' ? item.label() : item.label;
       const icon = item.sprite ? `<img class="ic" src="${item.sprite}" alt="" />` : item.icon ? `<span class="ic">${item.icon}</span>` : '';
       const hint = typeof item.hint === 'function' ? item.hint() : item.hint;
-      const html = `${icon}${label}${hint ? `<small>${hint}</small>` : ''}`;
+      const html = `${icon}${label}${hint ? `<small>${hint}</small>` : ''}${item.info ? infoButton(item.info) : ''}`;
       if (el.innerHTML !== html) el.innerHTML = html;
       el.classList.toggle('active', !!item.active?.());
     }
@@ -633,6 +656,26 @@ export class Hud {
     this.refreshModal(true);
   }
 
+  /** Painel ℹ️: o que é, para que serve e como conseguir. Navega entre itens e volta ao menu anterior. */
+  openInfo(ref: string): void {
+    const prev = this.modalRender ? { render: this.modalRender, acts: this.acts } : null;
+    const trail = [ref];
+    this.openModal(
+      () => `${infoHtml(trail[trail.length - 1])}<div class="grid3" style="margin-top:12px"><button class="big" data-act="back">${trail.length > 1 || prev ? '← Voltar' : 'Fechar'}</button></div>`,
+      {
+        info: (d) => {
+          trail.push(d.ref!);
+          $('modal-body').parentElement!.scrollTop = 0;
+        },
+        back: () => {
+          if (trail.length > 1) trail.pop();
+          else if (prev) this.openModal(prev.render, prev.acts);
+          else this.closeModal();
+        },
+      },
+    );
+  }
+
   /** Há um menu aberto? (usado pela opção de pausar com menus.) */
   modalOpen(): boolean {
     return this.modalRender !== null;
@@ -677,7 +720,7 @@ export class Hud {
       const rows = list
         .map(
           (it, k) =>
-            `<div class="slot"><img class="ii" src="${itemIcon(it.type)}" alt="" /><span>${ITEMS[it.type].name}${isGear(it.type) && it.dur !== undefined ? ` <small>dur ${Math.round(it.dur)}</small>` : ''}</span><b>${it.count}${isGear(it.type) ? '' : `/${stackMax(it.type)}`}</b><button data-act="cdrop" data-k="${k}">Soltar</button></div>`,
+            `<div class="slot"><img class="ii" src="${itemIcon(it.type)}" alt="" /><span>${ITEMS[it.type].name}${isGear(it.type) && it.dur !== undefined ? ` <small>dur ${Math.round(it.dur)}</small>` : ''}</span><b>${it.count}${isGear(it.type) ? '' : `/${stackMax(it.type)}`}</b>${infoButton(`item:${it.type}`)}<button data-act="cdrop" data-k="${k}">Soltar</button></div>`,
         )
         .join('');
       return `<h2>Baú <small>${list.length}/${CHEST_SLOTS} pilhas</small></h2>${bar((list.length / CHEST_SLOTS) * 100, list.length >= CHEST_SLOTS ? '#e44' : '#6fb7ff')}
@@ -727,7 +770,7 @@ export class Hud {
           .filter(([k]) => Number(k) !== 11)
           .map(([k, c]) => {
             const days = Math.round((c.grow / DAY_TICKS) * 10) / 10;
-            return `<button class="big" data-act="crop" data-crop="${k}">${c.name}<small>${days} dia(s) · rende ${c.yield}× ${ITEMS[c.item].name.toLowerCase()}</small></button>`;
+            return `<button class="big" data-act="crop" data-crop="${k}">${c.name}${infoButton(`item:${c.item}`)}<small>${days} dia(s) · rende ${c.yield}× ${ITEMS[c.item].name.toLowerCase()}</small></button>`;
           })
           .join('')}</div><p class="hint">Só se planta na primavera e no verão. No inverno nada cresce.</p>`,
       {
@@ -754,7 +797,7 @@ export class Hud {
           const mode = (m: string, label: string) =>
             `<button class="chip ${b.mode === m ? 'on' : ''}" data-act="bmode" data-id="${b.id}" data-mode="${m}">${label}</button>`;
           return `<div class="bill ${b.paused ? 'paused' : ''}">
-            <div class="bh"><b>${recipeTitle(rec)}</b><button data-act="bdel" data-id="${b.id}">✕</button></div>
+             <div class="bh"><b>${recipeTitle(rec)}</b>${infoButton(`item:${Object.keys(rec.out)[0]}`)}<button data-act="bdel" data-id="${b.id}">✕</button></div>
             <div class="bm">${mode('count', 'Fazer')}${mode('until', 'Manter')}${mode('forever', 'Sempre')}
               ${b.mode === 'forever' ? '' : `<button data-act="bdec" data-id="${b.id}">−</button><b>${b.amount}</b><button data-act="binc" data-id="${b.id}">+</button>`}
               <button data-act="bpause" data-id="${b.id}">${b.paused ? '▶' : '⏸'}</button></div>
@@ -762,7 +805,7 @@ export class Hud {
           </div>`;
         })
         .join('');
-      return `<h2>${buildable(kind).name}</h2>
+      return `<h2>${buildable(kind).name} ${infoButton(`struct:${kind}`)}</h2>
         <p class="hint">Cada produção é executada por um colono com o trabalho da bancada ligado. "Fazer N" produz N vezes; "Manter N" produz enquanto houver menos de N em estoque.</p>
         ${rows || '<p class="hint">Nenhuma produção ainda.</p>'}
         <button class="big" data-act="badd">+ Nova produção</button>`;
@@ -795,12 +838,12 @@ export class Hud {
     const kind = g.world.structure[idx];
     this.openModal(
       () =>
-        `<h2>Nova produção · ${buildable(kind).name}</h2><div class="recs">${recipesFor(kind)
+        `<h2>Nova produção · ${buildable(kind).name} ${infoButton(`struct:${kind}`)}</h2><div class="recs">${recipesFor(kind)
           .map((r) => {
             const cost = Object.keys(r.in)
               .map((t) => `<span class="${g.countItem(t) >= (r.in[t] ?? 0) ? '' : 'lack'}">${r.in[t]} ${ITEMS[t].name.toLowerCase()} (${g.countItem(t)})</span>`)
               .join(', ');
-            return `<button class="rec" data-act="radd" data-rid="${r.id}"><b>${recipeTitle(r)}</b><small>${cost} · ${(r.work / 10).toFixed(0)}s</small></button>`;
+            return `<button class="rec" data-act="radd" data-rid="${r.id}"><b>${recipeTitle(r)}</b>${infoButton(`item:${Object.keys(r.out)[0]}`)}<small>${cost} · ${(r.work / 10).toFixed(0)}s</small></button>`;
           })
           .join('')}</div><button class="big" data-act="back">Voltar</button>`,
       {
@@ -935,7 +978,7 @@ export class Hud {
         const entries = Object.keys(ITEMS).filter((t) => ITEMS[t].cat === cat && (counts[t] ?? 0) > 0);
         if (!entries.length) return '';
         return `<div class="sec">${CAT_NAME[cat]}</div><div class="grid3">${entries
-          .map((t) => `<div class="stat"><span><img class="ii" src="${itemIcon(t)}" alt="" />${ITEMS[t].name}</span><b>${counts[t]}</b></div>`)
+          .map((t) => `<div class="stat"><span><img class="ii" src="${itemIcon(t)}" alt="" />${ITEMS[t].name}</span><b>${counts[t]}${infoButton(`item:${t}`)}</b></div>`)
           .join('')}</div>`;
       }).join('');
       const w = g.world;
@@ -1410,15 +1453,15 @@ export class Hud {
     const counts = g.countAll();
     let food = 0;
     for (const t of Object.keys(counts)) if (ITEMS[t].food) food += counts[t] ?? 0;
-    const chip = (img: string, n: number, extra = '', title = ''): string =>
-      `<span class="rc ${extra}" title="${title}"><img src="${img}" alt="" />${n}</span>`;
+    const chip = (img: string, n: number, extra = '', title = '', ref = ''): string =>
+      `<span class="rc ${extra}" title="${title}" ${ref ? `data-info="${ref}"` : ''}><img src="${img}" alt="" />${n}</span>`;
     const lowFood = food < g.colonists.length * 4;
     const html =
-      chip(itemIcon('wood'), counts.wood ?? 0, '', 'Madeira') +
-      chip(itemIcon('stone'), counts.stone ?? 0, '', 'Pedra') +
-      chip(itemIcon('plank'), counts.plank ?? 0, '', 'Tábuas') +
-      chip(itemIcon('bread'), food, lowFood ? 'low' : '', lowFood ? 'Pouca comida!' : 'Comida') +
-      chip(itemIcon('ingot'), counts.ingot ?? 0, 'goal', `Missão: ${g.mission.target} lingotes`) +
+      chip(itemIcon('wood'), counts.wood ?? 0, '', 'Madeira', 'item:wood') +
+      chip(itemIcon('stone'), counts.stone ?? 0, '', 'Pedra', 'item:stone') +
+      chip(itemIcon('plank'), counts.plank ?? 0, '', 'Tábuas', 'item:plank') +
+      chip(itemIcon('bread'), food, lowFood ? 'low' : '', lowFood ? 'Pouca comida!' : 'Comida', 'item:bread') +
+      chip(itemIcon('ingot'), counts.ingot ?? 0, 'goal', `Missão: ${g.mission.target} lingotes`, 'item:ingot') +
       `<span class="rc">👥 ${g.colonists.length}</span>` +
       (g.expedition() ? `<button class="rc exp" data-open="mine">🧭 ${EXP_STATE[g.expedition()!.state]}</button>` : '') +
       (g.offers.length > 0 ? `<button class="rc visitor" data-open="visitors">👤 ${g.offers.length} viajante(s)</button>` : '');
@@ -1459,7 +1502,7 @@ export class Hud {
     if (ui.sel && !model) ui.sel = null;
     card.classList.toggle('show', !!model);
     if (!model) return;
-    const html = `<div class="ch"><span class="ci">${model.icon}</span><b>${model.title}</b></div>
+    const html = `<div class="ch"><span class="ci">${model.icon}</span><b>${model.title}</b>${model.info ? infoButton(model.info) : ''}</div>
       ${(model.bars ?? []).map((b) => `<div class="bl"><span>${b.label}</span>${bar(b.value, b.color)}</div>`).join('')}
       ${model.lines.map(([k, v]) => `<div class="cl"><span>${k}</span><b>${v}</b></div>`).join('')}`;
     if (html !== this.cardHtml) {

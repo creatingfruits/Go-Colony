@@ -3087,7 +3087,7 @@ export class Game {
           w.designation[i] = 0;
           this.workDone.delete(i);
           this.emit({ k: 'break', x: task.tx + 0.5, y: task.ty + 1, mat: 'wood', dir: c.facing, variant });
-          this.produce('wood', 5, task.tx, task.ty);
+          this.produce('wood', 4, task.tx, task.ty);
         }
         break;
       case 'mine':

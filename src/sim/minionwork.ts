@@ -264,7 +264,7 @@ export function minionWorkStep(g: Game, m: Minion, step: (tile: number) => boole
         w.designation[i] = 0;
         g.workDone.delete(i);
         g.emit({ k: 'break', x: x + 0.5, y: y + 1, mat: 'wood', dir: m.facing, variant });
-        g.produce('wood', 5, x, y);
+        g.produce('wood', 4, x, y);
       }
       return finish(g, m), true;
     }

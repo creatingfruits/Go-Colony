@@ -10,8 +10,8 @@ export const DAYS_PER_MONTH = 3;
 export const TICKS_PER_MONTH = DAY_TICKS * DAYS_PER_MONTH;
 export const START_YEAR = 920;
 export const MAX_COLONISTS = 12;
-export const CHOP_WORK = 40;
-export const MINE_WORK = 60;
+export const CHOP_WORK = 70;
+export const MINE_WORK = 85;
 export const FISH_WORK = 60;
 
 export const manhattan = (ax: number, ay: number, bx: number, by: number): number =>

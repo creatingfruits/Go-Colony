@@ -39,6 +39,8 @@ export interface Card {
   lines: Array<[string, string]>;
   bars?: Array<{ label: string; value: number; color: string }>;
   actions: CardAction[];
+  /** Referência do botão ℹ️ ("item:wood", "struct:41", "floor:1"). */
+  info?: string;
 }
 
 const manhattan = (ax: number, ay: number, bx: number, by: number) => Math.abs(ax - bx) + Math.abs(ay - by);
@@ -185,16 +187,18 @@ function tileCard(game: Game, idx: number): Card {
 
   const item = game.items.get(idx);
   const bp = game.blueprints.get(idx);
+  let info: string | undefined;
   const struct = w.structure[idx];
   const crop = w.crop[idx];
   const tile = w.tiles[idx];
 
   if (item) {
-    const info = ITEMS[item.type];
-    title = info.name;
+    const itemInfo = ITEMS[item.type];
+    info = `item:${item.type}`;
+    title = itemInfo.name;
     icon = '📦';
     lines.push(['Quantidade', String(item.count)]);
-    lines.push(['Valor', `${info.value * item.count} (${info.value} cada)`]);
+    lines.push(['Valor', `${itemInfo.value * item.count} (${itemInfo.value} cada)`]);
     lines.push(...itemStats(item.type, item.dur));
     lines.push(['Local', w.zone[idx] === 1 ? 'Em zona de estoque' : 'Solto no chão']);
     const o = owner(`item:${idx}`);
@@ -203,6 +207,7 @@ function tileCard(game: Game, idx: number): Card {
   }
   if (bp) {
     const def = buildable(bp.kind);
+    info ??= bp.kind >= 100 ? `floor:${bp.kind - 100}` : `struct:${bp.kind}`;
     title ||= `${def.name} (obra)`;
     icon ||= '🏗️';
     for (const t of Object.keys(bp.need)) {
@@ -215,6 +220,7 @@ function tileCard(game: Game, idx: number): Card {
   }
   if (struct) {
     const def = buildable(struct);
+    info ??= `struct:${struct}`;
     title ||= def.name;
     icon ||= '🏠';
     const hp = game.structHp.get(idx) ?? def.hp;
@@ -354,7 +360,7 @@ function tileCard(game: Game, idx: number): Card {
   // Qualquer coisa tocada pode virar uma ordem direta para um colono específico.
   const probe = game.colonists[0];
   if (probe && commandOptions(game, probe, idx).length > 0) actions.unshift({ label: '🎯 Mandar colono…', act: 'send' });
-  return { title, icon, lines, actions };
+  return { title, icon, lines, actions, ...(info ? { info } : {}) };
 }
 
 export function describe(game: Game, sel: Selection): Card | null {
