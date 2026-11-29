@@ -1205,7 +1205,7 @@ export class Game {
     if (!c.task) {
       this.decide(c);
       if (!c.task) return;
-      if (c.task.kind === 'hunt') return; // a caçada é conduzida por huntStep, não pela máquina de tarefas
+      if ((c.task as Task).kind === 'hunt') return; // a caçada é conduzida por huntStep, não pela máquina de tarefas
     }
     this.runTask(c, c.task);
   }

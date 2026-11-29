@@ -14,6 +14,7 @@ import {
 import { ALL_SLOTS, SLOT_NAME, armorReduction } from '../sim/gear';
 import type { Selection } from '../render/renderer';
 import { ENEMY_TYPES } from '../sim/combat';
+import { ANIMAL_TYPES } from '../sim/wildlife';
 import { commandOptions } from '../sim/commands';
 import { CHOP_WORK, MINE_WORK, skillLevel, taskLabel, type Colonist, type Game } from '../sim/game';
 import { efficiency } from '../sim/needs';
@@ -55,6 +56,13 @@ export function inspectAt(game: Game, tx: number, ty: number): Selection | null 
     if (d < bestD) {
       bestD = d;
       best = { type: 'enemy', id: e.id };
+    }
+  }
+  for (const a of game.animals) {
+    const d = manhattan(a.x, a.y, tx, ty);
+    if (d < bestD) {
+      bestD = d;
+      best = { type: 'animal', id: a.id };
     }
   }
   return best ?? { type: 'tile', idx: w.index(tx, ty) };
@@ -286,6 +294,23 @@ export function describe(game: Game, sel: Selection): Card | null {
   if (sel.type === 'colonist') {
     const c = game.colonists.find((k) => k.id === sel.id);
     return c ? colonistCard(c) : null;
+  }
+  if (sel.type === 'animal') {
+    const a = game.animals.find((k) => k.id === sel.id);
+    if (!a) return null;
+    const info = ANIMAL_TYPES[a.kind];
+    const loot = a.kind === 'rabbit' ? '2× Carne (+ couro às vezes)' : a.kind === 'deer' ? '5× Carne + 2× Couro' : '4× Carne + Couro';
+    return {
+      title: info.name,
+      icon: a.kind === 'rabbit' ? '🐇' : a.kind === 'deer' ? '🦌' : '🐗',
+      lines: [
+        ['Rende', loot],
+        ['Ordem', a.marked ? 'Marcado para caça' : 'Em paz'],
+        ...(a.kind === 'boar' ? ([['Aviso', 'Revida quando ferido']] as Array<[string, string]>) : []),
+      ],
+      bars: [{ label: 'Vida', value: (a.hp / a.maxHp) * 100, color: '#e44' }],
+      actions: [{ label: a.marked ? 'Cancelar caça' : '🏹 Marcar para caça', act: a.marked ? 'huntCancel' : 'huntMark' }],
+    };
   }
   if (sel.type === 'enemy') {
     const e = game.enemies.find((k) => k.id === sel.id);

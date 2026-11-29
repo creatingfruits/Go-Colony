@@ -16,12 +16,15 @@ import {
   structSprite,
   treeSprites,
   type EnemyArt,
+  drawAnimal,
   type PersonAct,
   type PersonLook,
   type PersonPose,
 } from '../art/sprites';
 import { CROPS, ITEMS, STRUCTS, type ItemType } from '../data/defs';
 import { ENEMY_TYPES } from '../sim/combat';
+import { ANIMAL_TYPES } from '../sim/wildlife';
+import type { Animal } from '../sim/types';
 import {
   CHOP_WORK,
   MINE_WORK,
@@ -39,7 +42,11 @@ import { Tile } from '../sim/world';
 import type { Camera } from './camera';
 import { Effects } from './effects';
 
-export type Selection = { type: 'colonist'; id: number } | { type: 'enemy'; id: number } | { type: 'tile'; idx: number };
+export type Selection =
+  | { type: 'colonist'; id: number }
+  | { type: 'enemy'; id: number }
+  | { type: 'animal'; id: number }
+  | { type: 'tile'; idx: number };
 
 export interface Overlay {
   /** Retângulo sendo arrastado com uma ferramenta. */
@@ -57,6 +64,7 @@ const HAND_FOR: Partial<Record<TaskKind, { slot: 'axe' | 'pickaxe' | 'hammer' | 
   harvest: { slot: 'hoe', icon: 'hoe' },
   fish: { slot: 'rod', icon: 'rod' },
   craft: { slot: null, icon: 'hammer' },
+  hunt: { slot: null, icon: 'knife' },
 };
 
 const HEAD_HAT: Record<string, { kind: 'leathercap' | 'wool'; color: string }> = {
@@ -391,6 +399,9 @@ export class Renderer {
         if (!v) continue;
         this.drawTree(x, y, v, active.has(i), Math.min(1, (game.workDone.get(i) ?? 0) / CHOP_WORK), T);
       }
+      for (const a of game.animals) {
+        if (a.y === y) this.drawAnimalUnit(a, alpha, T, hpBars);
+      }
       for (const e of game.enemies) {
         if (e.y === y) this.drawEnemyUnit(e, alpha, T, hpBars, lights);
       }
@@ -433,6 +444,7 @@ export class Renderer {
     // ----- espaço de tela
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawLighting(hourOf(game.tick), lights, scale, camera, T, cave);
+    this.drawWeather(T, cave);
     const tint = ['', '', 'rgba(255,140,40,0.07)', 'rgba(190,215,255,0.16)'][seasonOf(game.tick)];
     if (tint && !cave) {
       ctx.fillStyle = tint;
@@ -743,6 +755,78 @@ export class Renderer {
     if (c.bubble && c.bubble.until > game.tick) bubbles.push([c.bubble.text, feetX, feetY - 21]);
     if (this.overlay.sel?.type === 'colonist' && this.overlay.sel.id === c.id) this.ring(feetX, feetY, '#7dff9a', T);
     lights.push([feetX, feetY - 6, (game.world.inCave(c.x) ? 4.2 : 2.6) * TILE, game.world.inCave(c.x) ? 0.95 : 0.5]);
+  }
+
+  private drawAnimalUnit(a: Animal, alpha: number, T: number, hpBars: Array<[number, number, number]>): void {
+    const { ctx, game } = this;
+    const type = ANIMAL_TYPES[a.kind];
+    const ticks = type.move + (a.panic > 0 ? 0 : 3);
+    const t = a.t < 1 && game.speed > 0 ? Math.min(1, a.t + alpha / ticks) : a.t;
+    const px = (a.fx + (a.x - a.fx) * t) * TILE;
+    const py = (a.fy + (a.y - a.fy) * t) * TILE;
+    const moving = a.t < 1;
+    const feetX = px + 8;
+    const feetY = py + 14.6;
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.beginPath();
+    ctx.ellipse(feetX, feetY + 0.4, a.kind === 'rabbit' ? 3.6 : 5.6, 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(feetX, feetY);
+    drawAnimal(ctx, a.kind, { facing: a.facing, walk: (a.t + ((a.x + a.y) & 1)) * Math.PI, moving, t: T + a.id, flash: game.tick - a.flash < 6 });
+    ctx.restore();
+    if (a.marked) {
+      // Alvo vermelho pulsante sobre o animal marcado para caça.
+      const r = 3.4 + Math.sin(T * 6) * 0.4;
+      const cy = feetY - (a.kind === 'rabbit' ? 10 : 21);
+      ctx.strokeStyle = '#ff4a4a';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(feetX, cy, r, 0, Math.PI * 2);
+      ctx.moveTo(feetX - r - 1.4, cy);
+      ctx.lineTo(feetX + r + 1.4, cy);
+      ctx.moveTo(feetX, cy - r - 1.4);
+      ctx.lineTo(feetX, cy + r + 1.4);
+      ctx.stroke();
+    }
+    if (a.hp < a.maxHp) hpBars.push([feetX, feetY - (a.kind === 'rabbit' ? 9 : 19), a.hp / a.maxHp]);
+    if (this.overlay.sel?.type === 'animal' && this.overlay.sel.id === a.id) this.ring(feetX, feetY, '#ffd23f', T);
+  }
+
+  /** Chuva ou neve por cima do mapa (só na superfície). */
+  private drawWeather(T: number, cave: boolean): void {
+    const { ctx, game, canvas } = this;
+    if (cave || game.weather === 'clear') return;
+    const W = canvas.width;
+    const H = canvas.height;
+    const k = this.dpr;
+    if (game.weather === 'rain') {
+      ctx.fillStyle = 'rgba(50,70,100,0.14)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(190,215,255,0.55)';
+      ctx.lineWidth = Math.max(1, k * 0.9);
+      ctx.beginPath();
+      for (let i = 0; i < 110; i++) {
+        const sp = 520 + (i % 7) * 40;
+        const x = (((i * 137.5) % 1) * 0 + ((i * 97) % W) + T * 60 * k) % W;
+        const y = ((i * 211 + T * sp * k) % (H + 40 * k)) - 20 * k;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 3 * k, y + 12 * k);
+      }
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(210,225,255,0.1)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      for (let i = 0; i < 90; i++) {
+        const x = ((i * 89) % W) + Math.sin(T * 0.8 + i) * 14 * k;
+        const y = (i * 173 + T * (40 + (i % 5) * 9) * k) % H;
+        ctx.moveTo(x + 1.6 * k, y);
+        ctx.arc(x, y, 1.6 * k, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
   }
 
   private drawEnemyUnit(e: Enemy, alpha: number, T: number, hpBars: Array<[number, number, number]>, lights: Light[]): void {

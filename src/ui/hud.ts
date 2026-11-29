@@ -234,6 +234,7 @@ export class Hud {
           this.tool('Cortar', '🪓', { kind: 'chop' }, 'árvores', heldIcon('axe')),
           this.tool('Minerar', '⛏️', { kind: 'mine' }, 'pedra e minérios', heldIcon('pickaxe')),
           this.tool('Pescar', '🎣', { kind: 'fish' }, 'margem da água', heldIcon('rod')),
+          this.tool('Caçar', '🏹', { kind: 'hunt' }, 'animais selvagens', heldIcon('bow', '#a8743c')),
           this.tool('Cancelar', '❌', { kind: 'cancel' }, 'ordens e obras'),
         ],
       },
@@ -361,7 +362,7 @@ export class Hud {
     }
     const sel = inspectAt(g, tx, ty);
     ui.sel = sel;
-    this.hooks.ping(tx, ty, sel?.type === 'enemy' ? '#ff5a5a' : '#ffffff');
+    this.hooks.ping(tx, ty, sel?.type === 'enemy' ? '#ff5a5a' : sel?.type === 'animal' ? '#ffd23f' : '#ffffff');
   }
 
   private cardAction(act: string): void {
@@ -369,6 +370,14 @@ export class Hud {
     const sel = ui.sel;
     if (!sel) return;
     const idx = sel.type === 'tile' ? sel.idx : -1;
+    if (act === 'huntMark' || act === 'huntCancel') {
+      const an = g.animals.find((k) => k.id === (sel as { id: number }).id);
+      if (an) {
+        an.marked = act === 'huntMark';
+        this.toast(an.marked ? 'Marcado para caça. Colonos com a função Pesca/Caça vão atrás.' : 'Caça cancelada');
+      }
+      return;
+    }
     const w = g.world;
     const one = (): { x0: number; y0: number; x1: number; y1: number } => ({
       x0: idx % w.width,

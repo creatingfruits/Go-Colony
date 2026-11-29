@@ -26,7 +26,7 @@ export const WORK_TYPES: WorkType[] = ['chop', 'mine', 'fish', 'farm', 'haul', '
 export const WORK_NAME: Record<WorkType, string> = {
   chop: 'Lenhador',
   mine: 'Mineração',
-  fish: 'Pesca',
+  fish: 'Pesca e caça',
   farm: 'Fazenda',
   haul: 'Transporte',
   build: 'Construção',

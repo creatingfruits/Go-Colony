@@ -572,3 +572,104 @@ function drawGolem(ctx: Ctx, pose: PersonPose): void {
   }
   ctx.restore();
 }
+
+// ------------------------------------------------------------------ animais selvagens
+
+export type AnimalArt = 'rabbit' | 'deer' | 'boar';
+
+export interface AnimalPose {
+  facing: 1 | -1;
+  walk: number;
+  moving: boolean;
+  t: number;
+  flash: boolean;
+}
+
+/** Desenha o animal com os pés em (0, 0), olhando para a direita (espelhado por `facing`). */
+export function drawAnimal(ctx: Ctx, kind: AnimalArt, pose: AnimalPose): void {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.scale(pose.facing, 1);
+  const s = Math.sin(pose.walk);
+  const breathe = pose.moving ? 0 : Math.sin(pose.t * 2.4) * 0.15;
+  if (kind === 'rabbit') {
+    const hop = pose.moving ? Math.abs(s) * 2.2 : 0;
+    ctx.translate(0, -hop);
+    // pernas
+    ell(ctx, -2.2, -0.9, 1.9, 1, '#a89478', 0.5);
+    ell(ctx, 2.4, -0.7, 1.2, 0.8, '#b8a488', 0.5);
+    // cauda
+    dot(ctx, -3.9, -3.8, 1.3, '#f4efe6');
+    // corpo
+    ell(ctx, -0.2, -3.2 + breathe, 3.6, 2.5, '#b8a488', 0.7);
+    ell(ctx, 0.4, -2.2, 2.2, 1.2, '#d8ccb4', 0.3, false);
+    // cabeça e orelhas
+    const earWig = Math.sin(pose.t * 3) * 0.12;
+    for (const [ex, ea] of [[2.4, -0.15], [3.9, 0.1]] as const) {
+      ctx.save();
+      ctx.translate(ex, -5.8);
+      ctx.rotate(ea + earWig);
+      ell(ctx, 0, -2, 0.9, 2.6, '#b8a488', 0.5);
+      ell(ctx, 0, -2, 0.4, 1.9, '#f0b8b8', 0.2, false);
+      ctx.restore();
+    }
+    ell(ctx, 3.4, -4.6 + breathe, 2, 1.8, '#c4b094', 0.7);
+    dot(ctx, 4.1, -4.9 + breathe, 0.5, '#2a2030');
+    dot(ctx, 5.2, -4.2 + breathe, 0.4, '#e08080');
+  } else if (kind === 'deer') {
+    const leg = (x: number, ph: number, c: string) => {
+      const sw = pose.moving ? Math.sin(pose.walk + ph) * 2.4 : 0;
+      const lift = pose.moving ? Math.max(0, -Math.cos(pose.walk + ph)) * 1.2 : 0;
+      limb(ctx, x, -7, x + sw, -0.8 - lift, c, 1.1, 0.5);
+      dot(ctx, x + sw, -0.6 - lift, 0.8, '#3a2a1a');
+    };
+    leg(-3.4, Math.PI, '#8a5e2e');
+    leg(3.2, 0, '#8a5e2e');
+    // cauda
+    ell(ctx, -5.2, -8.6, 1, 1.4, '#f4efe6', 0.4);
+    ell(ctx, 0, -8.2 + breathe, 5.4, 2.9, '#b07a3c', 0.8);
+    ell(ctx, 0.4, -6.9, 3.8, 1.2, '#e0c89c', 0.3, false);
+    for (const [x, y] of [[-2.6, -9.2], [-0.4, -9.8], [2, -9.4], [-1.4, -8]] as const) dot(ctx, x, y, 0.35, '#f4efe6');
+    leg(-2.6, 0, '#a06c34');
+    leg(4.2, Math.PI, '#a06c34');
+    // pescoço e cabeça
+    limb(ctx, 3.8, -9.6 + breathe, 5.8, -13.6, '#b07a3c', 2.2, 0.7);
+    ell(ctx, 6.8, -14.2 + breathe, 2.1, 1.5, '#b88444', 0.7);
+    ell(ctx, 8.4, -13.6 + breathe, 0.8, 0.6, '#3a2a1a', 0.3, false);
+    dot(ctx, 6.9, -14.6 + breathe, 0.45, '#2a2030');
+    ell(ctx, 5.2, -15.2 + breathe, 0.5, 1.2, '#a06c34', 0.4);
+    // galhada
+    for (const [dx, a] of [[0, -0.25], [1.2, 0.15]] as const) {
+      lin(ctx, 6 + dx, -15.4 + breathe, 5.6 + dx + a * 4, -19 + breathe, '#e8dcc0', 0.5);
+      lin(ctx, 5.8 + dx + a * 2, -17 + breathe, 7.2 + dx, -18.4 + breathe, '#e8dcc0', 0.4);
+    }
+  } else {
+    const leg = (x: number, ph: number) => {
+      const sw = pose.moving ? Math.sin(pose.walk + ph) * 1.8 : 0;
+      limb(ctx, x, -3.4, x + sw, -0.6, '#4a3626', 1.5, 0.5);
+    };
+    leg(-3.2, Math.PI);
+    leg(3.2, 0);
+    // rabo
+    lin(ctx, -5, -6, -6.6, -7.4, '#4a3626', 0.7);
+    ell(ctx, 0, -5.4 + breathe, 5.4, 3.5, '#6a5040', 0.8);
+    // cerdas no dorso
+    for (let k = -3; k <= 3; k += 1.5) lin(ctx, k, -8.6 + breathe, k + 0.4, -10 + breathe, '#3a2a1c', 0.6);
+    leg(-1.6, 0);
+    leg(4.4, Math.PI);
+    // cabeça com focinho e presas
+    ell(ctx, 5.4, -5 + breathe, 2.7, 2.5, '#76584a', 0.8);
+    ell(ctx, 7.8, -4.4 + breathe, 1.5, 1.2, '#b88a7a', 0.6);
+    dot(ctx, 8.4, -4.6 + breathe, 0.3, '#2a2030');
+    poly(ctx, [7.2, -3.4 + breathe, 8, -2.2 + breathe, 6.6, -3 + breathe], '#f4efe6', 0.4);
+    dot(ctx, 5.4, -6 + breathe, 0.5, '#2a2030');
+    poly(ctx, [3.8, -7.2 + breathe, 4.6, -8.8 + breathe, 5.6, -7.2 + breathe], '#5a4030', 0.5);
+  }
+  if (pose.flash) {
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = 'rgba(255,70,70,0.5)';
+    ctx.fillRect(-12, -22, 26, 24);
+  }
+  ctx.restore();
+}

@@ -1496,7 +1496,7 @@ describe('vida selvagem, clima e eventos', () => {
     expect(a.marked).toBe(false);
   });
 
-  it('javali ferido revida', () => {
+  it('javali ferido revida; o saudável não ataca', () => {
     const g = new Game(920);
     const { cx, cy } = center(g);
     g.animals.length = 0;
@@ -1505,11 +1505,12 @@ describe('vida selvagem, clima e eventos', () => {
     const c = g.colonists[0];
     c.x = c.fx = cx + 9;
     c.y = c.fy = cy;
+    for (const k of g.colonists) if (k !== c) k.x = k.fx = cx - 20;
+    updateAnimal(g, boar);
+    expect(c.hp).toBe(100);
     boar.hp = 10;
-    const hp = g.colonists.reduce((n, k) => n + k.hp, 0);
-    for (const k of g.colonists) k.equipCheck = Infinity;
-    run(g, 60);
-    expect(g.colonists.reduce((n, k) => n + k.hp, 0)).toBeLessThan(hp);
+    updateAnimal(g, boar);
+    expect(c.hp).toBeLessThan(100);
   });
 
   it('chuva acelera as plantações e o espantalho também', () => {
@@ -1583,7 +1584,7 @@ describe('vida selvagem, clima e eventos', () => {
   });
 });
 
-import { spawnAnimal } from './wildlife';
+import { spawnAnimal, updateAnimal } from './wildlife';
 function spawnAnimalAt(g: Game, kind: 'rabbit' | 'deer' | 'boar', x: number, y: number) {
   return spawnAnimal(g, kind, x, y);
 }

@@ -1,11 +1,12 @@
 import { CROPS, buildable } from '../data/defs';
 import type { Selection } from '../render/renderer';
+import { STOCK_PRESETS } from '../sim/storage';
 import { isPlantingSeason, type Game, type Rect } from '../sim/game';
 
 export type { Selection };
 
 export type Tool =
-  | { kind: 'chop' | 'mine' | 'fish' | 'cancel' | 'rally' }
+  | { kind: 'chop' | 'mine' | 'fish' | 'hunt' | 'cancel' | 'rally' }
   | { kind: 'zone'; what: 'stock' | 'farm' | 'forest' | 'erase'; crop: number }
   | { kind: 'build'; struct: number };
 
@@ -20,7 +21,7 @@ export const ui = {
 
 export function sameTool(a: Tool | null, b: Tool): boolean {
   if (!a || a.kind !== b.kind) return false;
-  if (a.kind === 'zone' && b.kind === 'zone') return a.what === b.what && (a.what !== 'farm' || a.crop === b.crop);
+  if (a.kind === 'zone' && b.kind === 'zone') return a.what === b.what && (a.what === 'erase' || a.what === 'forest' || a.crop === b.crop);
   if (a.kind === 'build' && b.kind === 'build') return a.struct === b.struct;
   return true;
 }
@@ -33,6 +34,8 @@ export function toolLabel(t: Tool): string {
       return 'Minerar pedra';
     case 'fish':
       return 'Pescar na água';
+    case 'hunt':
+      return 'Caçar animais';
     case 'cancel':
       return 'Cancelar ordens e projetos';
     case 'rally':
@@ -40,7 +43,7 @@ export function toolLabel(t: Tool): string {
     case 'build':
       return `Construir: ${buildable(t.struct).name}`;
     case 'zone':
-      if (t.what === 'stock') return 'Zona de estoque';
+      if (t.what === 'stock') return t.crop ? `Estoque: ${STOCK_PRESETS[t.crop]?.name}` : 'Zona de estoque';
       if (t.what === 'forest') return 'Zona de floresta';
       if (t.what === 'farm') return `Fazenda: ${CROPS[t.crop].name}`;
       return 'Apagar zona';
@@ -62,8 +65,12 @@ export function applyTool(game: Game, tool: Tool, rect: Rect): string {
       const n = game.designate('fish', rect);
       return n ? `${n} ponto(s) de pesca marcado(s)` : 'Marque água com margem acessível';
     }
+    case 'hunt': {
+      const n = game.hunt(rect, true);
+      return n ? `${n} animal(is) marcado(s) para caça` : 'Nenhum animal na área';
+    }
     case 'cancel': {
-      const n = game.designate('cancel', rect);
+      const n = game.designate('cancel', rect) + game.hunt(rect, false);
       return n ? `${n} ordem(ns) cancelada(s)` : 'Nada para cancelar';
     }
     case 'rally':
