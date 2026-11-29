@@ -171,6 +171,11 @@ export function killEnemy(g: Game, e: Enemy): void {
   g.emit({ k: 'death', x: e.x + 0.5, y: e.y, foe: true });
   g.enemies = g.enemies.filter((k) => k !== e);
   g.stats.kills++;
+  if (e.village) {
+    const loot = 2 + g.rng.int(5);
+    g.gold += loot;
+    g.emit({ k: 'gain', x: e.x + 0.5, y: e.y - 0.4, text: `+${loot} 🪙`, color: '#ffd23f' });
+  }
   for (const f of g.formations) if (f.target === e.id) f.kills++;
   g.corpses.push({ x: e.x, y: e.y, kind: e.kind, tick: g.tick });
   if (g.corpses.length > 14) g.corpses.shift();
@@ -317,6 +322,24 @@ export function updateEnemy(g: Game, e: Enemy): void {
   if (e.t < 1) {
     e.t = Math.min(1, e.t + 1 / (T.move * (hasStatus(e, 'slow') ? 2 : 1)));
     return;
+  }
+  // Cerco: o exército espera em formação até a hora do ataque.
+  if (e.hold) {
+    if (g.tick < e.hold.until) {
+      if (e.x !== e.hold.x || e.y !== e.hold.y) {
+        const p = findPath(w, e.x, e.y, e.hold.x, e.hold.y, 600);
+        const n = p?.[0];
+        if (n !== undefined) {
+          e.fx = e.x;
+          e.fy = e.y;
+          e.x = n % w.width;
+          e.y = Math.floor(n / w.width);
+          e.t = 0;
+        }
+      }
+      return;
+    }
+    e.hold = undefined;
   }
   if (hasStatus(e, 'fear')) {
     fearStep(g, e);

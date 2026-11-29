@@ -31,6 +31,10 @@ export interface Village {
   tier: number;
   stock: Record<string, number>;
   prosperity: number;
+  /** Moedas da aldeia. */
+  gold: number;
+  /** Fim da visita da última caravana (preços melhores enquanto dura). */
+  caravanUntil: number;
   /** Relação com o jogador (−100..100). */
   relation: number;
   /** Em guerra declarada com a colônia. */
@@ -54,6 +58,8 @@ export interface Village {
   lastGift: number;
   lastCaravan: number;
   lastScout: number;
+  /** Último cerco/ataque contra a colônia. */
+  lastRaid: number;
   /** Total negociado com a colônia (em moedas). */
   trade: number;
 }
@@ -458,6 +464,8 @@ export function createVillages(g: Game, count = MAX_VILLAGES): void {
       tier: 0,
       stock: {},
       prosperity: 1,
+      gold: 60 + rng.int(80),
+      caravanUntil: -1,
       relation: Math.round(def.startRelation[0] + rng.next() * (def.startRelation[1] - def.startRelation[0])),
       war: false,
       allied: false,
@@ -475,6 +483,7 @@ export function createVillages(g: Game, count = MAX_VILLAGES): void {
       lastGift: -99999,
       lastCaravan: -99999,
       lastScout: -99999,
+      lastRaid: -99999,
       trade: 0,
     };
     // Reserva um terreno por passo (as muralhas não usam).
@@ -613,6 +622,7 @@ export function economyTick(g: Game, v: Village): void {
       v.tier = next;
     }
   }
+  v.gold += Math.round(v.pop * 0.12 * v.prosperity * (1 + lvl * 0.1));
   // Recursos nunca ficam negativos
   for (const k of Object.keys(v.stock)) if (v.stock[k] < 0.001) v.stock[k] = 0;
   refreshCounts(v);

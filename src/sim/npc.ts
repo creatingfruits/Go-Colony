@@ -151,6 +151,27 @@ function chooseGoal(g: Game, n: Npc, v: Village): void {
   n.act = null;
 }
 
+/** Anda um passo pelo caminho: 'moving' enquanto anda, 'arrived' sem caminho restante, 'blocked' se algo impede. */
+export function moveAlong(g: Game, n: Npc): 'moving' | 'arrived' | 'blocked' {
+  if (n.t < 1) {
+    n.t = Math.min(1, n.t + 1 / n.move);
+    return 'moving';
+  }
+  if (n.path.length === 0) return 'arrived';
+  const next = n.path[0];
+  const x = next % g.world.width;
+  const y = Math.floor(next / g.world.width);
+  if (manhattan(x, y, n.x, n.y) !== 1 || !g.world.canPass(x, y)) return 'blocked';
+  n.path.shift();
+  if (x !== n.x) n.facing = x > n.x ? 1 : -1;
+  n.fx = n.x;
+  n.fy = n.y;
+  n.x = x;
+  n.y = y;
+  n.t = 0;
+  return 'moving';
+}
+
 /** Passo de um NPC: anda pelo caminho, para e "trabalha" no destino, escolhe outro. */
 export function stepNpc(g: Game, n: Npc, v: Village | undefined): void {
   if (n.t < 1) {

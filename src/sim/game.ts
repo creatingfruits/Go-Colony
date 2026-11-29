@@ -28,6 +28,9 @@ import {
 import { MINE_ENTRANCE, STAIRS, TABLE_ID, BLOCKS } from '../data/structs';
 import { traitRate } from './traits';
 import { updateNpcs, type Npc } from './npc';
+import type { LedgerEntry } from './diplomacy';
+import { updateEvents, type Letter } from './events';
+import { startVillageSiege, villageRaidStep } from './siege';
 import { createVillages, newVillageRng, updateVillages, type Village } from './village';
 import { findDiningSpot, mealContext, MEAL_BUFF_TICKS, type DiningSpot } from './dining';
 import { FOREST_CROP } from '../data/crops';
@@ -237,6 +240,14 @@ export class Game {
   villages: Village[] = [];
   vrng: Random = newVillageRng(0);
   /** Habitantes e visitantes das aldeias (transitórios, não vão para o save). */
+  /** Moedas da colônia e o livro-caixa (últimas transações). */
+  gold = 60;
+  ledger: LedgerEntry[] = [];
+  /** Cartas de aldeias e represálias agendadas. */
+  letters: Letter[] = [];
+  grudges: Array<{ village: number; at: number; power: number }> = [];
+  /** Cartas de primeiro contato a enviar (depois de descobrir a aldeia). */
+  pendingGreetings: Array<{ village: number; at: number }> = [];
   npcs: Npc[] = [];
   npcsOf = new Set<number>();
   activeVillages = new Set<number>();
@@ -629,7 +640,7 @@ export class Game {
     for (const [, it] of this.stacks()) if (this.counts(it)) sum += (ITEMS[it.type]?.value ?? 0) * it.count;
     const s = this.world.structure;
     for (let i = 0; i < s.length; i++) {
-      if (!s[i]) continue;
+      if (!s[i] || this.villageAt[i] !== 0) continue; // riqueza da colônia: sem as aldeias
       const mats = Object.values(STRUCTS[s[i]].cost).reduce<number>((a, b) => a + (b ?? 0), 0);
       sum += 4 + mats * 2;
     }
@@ -1238,6 +1249,7 @@ export class Game {
     this.updateVisitors();
     updateVillages(this);
     updateNpcs(this);
+    updateEvents(this);
   }
 
   /**
@@ -1251,6 +1263,16 @@ export class Game {
       return;
     }
     const surfaceFoes = this.enemies.filter((e) => !e.cave).length;
+    // Cercos e represálias de aldeias (têm fluxo próprio: cerco, ultimato, ataque).
+    if (!this.raid && this.grudges.length > 0 && this.grudges[0].at <= this.tick) {
+      const k = this.grudges.shift()!;
+      const v = this.villages[k.village - 1];
+      if (v) startVillageSiege(this, v, k.power);
+    }
+    if (this.raid?.village) {
+      villageRaidStep(this, surfaceFoes);
+      return;
+    }
     if (!this.raid && this.tick >= this.nextRaid - RAID_WARNING_TICKS && this.tick < this.nextRaid) {
       const side = this.rng.int(4) as 0 | 1 | 2 | 3;
       this.raid = { phase: 'warning', side, size: raidSize(this), at: this.nextRaid };
@@ -1264,14 +1286,7 @@ export class Game {
       if (n > 0) {
         this.raid = { phase: 'active', side, size: n, at: this.tick };
         this.alert('raid', `INVASÃO pelo ${SIDE_NAME[side]}! ${n} inimigos.`);
-        if (this.options.pauseOnRaid) this.speed = 0;
-        else if (this.speed > 1) this.speed = 1;
-        if (this.options.autoDraft && !this.squad.drafted && this.colonists.some((c) => c.squad)) {
-          this.squad.drafted = true;
-          this.autoDrafted = true;
-          this.squad.version++;
-          this.log('Os soldados foram convocados automaticamente.', 'info');
-        }
+        this.beginAssault();
       } else this.raid = null;
     } else if (this.raid?.phase === 'active' && surfaceFoes === 0) {
       this.raid = null;
@@ -1281,6 +1296,24 @@ export class Game {
         this.squad.drafted = false;
         this.squad.version++;
       }
+    }
+  }
+
+  /** Agenda uma represália da aldeia (cerco e ataque) daqui a algum tempo. */
+  scheduleVillageRaid(v: Village, power: number): void {
+    if (this.grudges.some((k) => k.village === v.id)) return;
+    this.grudges.push({ village: v.id, at: this.tick + Math.round(DAY_TICKS * (0.9 + this.vrng.next() * 0.9)), power });
+  }
+
+  /** Convoca os soldados e reduz a velocidade quando um ataque começa. */
+  beginAssault(): void {
+    if (this.options.pauseOnRaid) this.speed = 0;
+    else if (this.speed > 1) this.speed = 1;
+    if (this.options.autoDraft && !this.squad.drafted && this.colonists.some((c) => c.squad)) {
+      this.squad.drafted = true;
+      this.autoDrafted = true;
+      this.squad.version++;
+      this.log('Os soldados foram convocados automaticamente.', 'info');
     }
   }
 
@@ -1584,6 +1617,10 @@ export class Game {
     if (!c) c = this.spawnColonist(offer.role, { name: offer.name });
     if (!c) return false;
     this.offers = this.offers.filter((o) => o.id !== id);
+    if (offer.village) {
+      const home = this.villages[offer.village - 1];
+      if (home) home.relation = Math.min(100, home.relation + 3);
+    }
     c.buffs.push({ label: 'Acolhido', mood: 8, until: this.tick + DAY_TICKS });
     if (offer.kind === 'refugee') c.hunger = 25;
     this.log(`${c.name} (${ROLE_NAME[c.role].toLowerCase()}) ${walked ? `chegou pelo ${SIDE_NAME[side as 0 | 1 | 2 | 3]} e` : ''} se juntou à colônia!`, 'good');
@@ -2065,6 +2102,11 @@ export class Game {
   }
 
   killColonist(c: Colonist, cause: string): void {
+    this.removeColonist(c, `${c.name} morreu ${cause}.`, true);
+  }
+
+  /** Tira o colono da colônia (morte, partida para uma aldeia...). */
+  removeColonist(c: Colonist, text: string, died = false): void {
     this.undoSupply(c);
     if (c.task) this.releaseClaims(c.task);
     if (c.carrying) this.placeItem(c.carrying.type, c.carrying.count, c.x, c.y, c.carrying.dur);
@@ -2072,8 +2114,8 @@ export class Game {
     this.emit({ k: 'death', x: c.x + 0.5, y: c.y, foe: false });
     if (c.bed >= 0) this.bedOwner.delete(c.bed);
     this.colonists = this.colonists.filter((k) => k !== c);
-    this.stats.deaths++;
-    this.log(`${c.name} morreu ${cause}.`, 'bad');
+    if (died) this.stats.deaths++;
+    this.log(text, died ? 'bad' : 'info');
     if (this.colonists.length === 0) {
       this.gameOver = true;
       this.log('Todos os colonos morreram. Fim de jogo.', 'bad');
@@ -3494,6 +3536,10 @@ export class Game {
       autoDrafted: this.autoDrafted,
       options: { ...this.options },
       villages: structuredClone(this.villages),
+      gold: this.gold,
+      ledger: structuredClone(this.ledger),
+      letters: structuredClone(this.letters),
+      grudges: structuredClone(this.grudges),
       villageAt: this.villageAt.slice(),
       vrng: this.vrng.state,
       chests: [...this.chests].map(([i, list]) => [i, list.map((it) => ({ ...it }))]),
@@ -3567,6 +3613,10 @@ export class Game {
     this.autoDrafted = s.autoDrafted ?? false;
     this.options = sanitizeOptions(s.options);
     this.villages = structuredClone(s.villages ?? []);
+    this.gold = s.gold ?? 60;
+    this.ledger = structuredClone(s.ledger ?? []);
+    this.letters = structuredClone(s.letters ?? []);
+    this.grudges = structuredClone(s.grudges ?? []);
     if (s.villageAt) this.villageAt.set(s.villageAt);
     this.vrng = new Random(s.vrng ?? 1);
     this.chests = new Map(s.chests.map(([i, list]) => [i, list.map((it) => ({ ...it }))]));

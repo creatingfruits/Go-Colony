@@ -213,15 +213,19 @@ describe('trabalho e coordenação', () => {
     const g = new Game(920);
     const w = g.world;
     let water = -1;
-    outer: for (let y = 5; y < w.height - 5; y++) {
-      for (let x = 5; x < w.width - 5; x++) {
-        const i = w.index(x, y);
-        if (w.tiles[i] !== 3) continue;
-        const { cx, cy } = center(g);
-        if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oy]) => w.isWalkable(x + ox, y + oy) && findPath(w, cx, cy, x + ox, y + oy) !== null)) {
-          water = i;
-          break outer;
-        }
+    let bestD = Infinity;
+    const { cx, cy } = center(g);
+    for (let i = 0; i < w.tiles.length; i++) {
+      if (w.tiles[i] !== 3) continue;
+      const x = i % w.width;
+      const y = Math.floor(i / w.width);
+      if (x < 5 || y < 5 || x >= w.width - 5 || y >= w.height - 5 || x >= 384) continue;
+      const d = Math.abs(x - cx) + Math.abs(y - cy);
+      if (d >= bestD) continue;
+      // Água mais próxima da colônia que tem margem alcançável.
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oy]) => w.isWalkable(x + ox, y + oy) && findPath(w, cx, cy, x + ox, y + oy) !== null)) {
+        water = i;
+        bestD = d;
       }
     }
     expect(water).toBeGreaterThan(-1);
@@ -1589,7 +1593,7 @@ describe('vida selvagem, clima e eventos', () => {
   it('as novas comidas existem e as receitas de carne funcionam', () => {
     for (const t of ['meat', 'steak', 'jerky', 'kebab', 'berry', 'onion', 'melon', 'herbal_tea']) expect(ITEMS[t]).toBeDefined();
     const g = new Game(920);
-    expect(g.world.structure.includes(S('bookshelf'))).toBe(false);
+    expect(g.world.structure.some((id, i) => id === S('bookshelf') && g.villageAt[i] === 0)).toBe(false); // só as aldeias têm estantes
     expect(STRUCTS[S('fountain')].beauty).toBeGreaterThan(5);
   });
 });

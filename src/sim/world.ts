@@ -237,8 +237,10 @@ function generateSurface(world: World, rng: Rng): void {
     }
     return false;
   };
-  for (let k = 0; k < 30; k++) vein(1, 7 + Math.floor(rng() * 8), 1);
-  for (let k = 0; k < 22; k++) vein(2, 6 + Math.floor(rng() * 7), 1);
+  // A quantidade de veios acompanha a área do mapa (30 de ferro e 22 de carvão num mapa de 192×160).
+  const area = (W * H) / (192 * 160);
+  for (let k = 0; k < Math.round(30 * area); k++) vein(1, 7 + Math.floor(rng() * 8), 1);
+  for (let k = 0; k < Math.round(22 * area); k++) vein(2, 6 + Math.floor(rng() * 7), 1);
 
   // Caminhos garantidos saindo do centro (vaus em rios, passagens em montanhas):
   // o jogador nunca começa isolado por água ou pedra.

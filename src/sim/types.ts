@@ -1,5 +1,7 @@
 import type { Role, Skill, WorkType } from '../data/defs';
 import type { Village } from './village';
+import type { LedgerEntry } from './diplomacy';
+import type { Letter } from './events';
 import type { GearSlot, ItemType } from '../data/items';
 
 export type TaskKind =
@@ -230,6 +232,8 @@ export interface RaidAlert {
   size: number;
   /** Tick em que o ataque começa (aviso) ou começou (ativo). */
   at: number;
+  /** Invasão enviada por uma aldeia (id): cerco no aviso, ataque depois. */
+  village?: number;
 }
 
 /** Último aviso importante, para o HUD (faixa, som, vinheta). */
@@ -246,6 +250,8 @@ export interface Offer {
   role: Role;
   until: number;
   kind: 'wanderer' | 'refugee' | 'recruit';
+  /** Aldeia de origem (id), se veio de uma. */
+  village?: number;
 }
 
 /** Criatura aliada invocada (esqueleto, lobo, espírito, golem): luta pelo dono por um tempo. */
@@ -339,6 +345,10 @@ export interface Enemy {
   status: Status[];
   /** Multiplicador de dano (invasores ficam mais fortes com o tempo). */
   pow?: number;
+  /** Soldado de uma aldeia (id). */
+  village?: number;
+  /** Cerco: fica parado neste ponto até o prazo. */
+  hold?: { x: number; y: number; until: number };
 }
 
 export interface GameEvent {
@@ -426,6 +436,10 @@ export interface Snapshot {
   options?: GameOptions;
   /** Aldeias vizinhas, o mapa de donos dos tiles e o estado do sorteio delas. */
   villages?: Village[];
+  gold?: number;
+  ledger?: LedgerEntry[];
+  letters?: Letter[];
+  grudges?: Array<{ village: number; at: number; power: number }>;
   villageAt?: Uint8Array;
   vrng?: number;
   mineAccess?: MineAccess;
