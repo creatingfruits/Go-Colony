@@ -140,6 +140,7 @@ export function killEnemy(g: Game, e: Enemy): void {
   g.emit({ k: 'death', x: e.x + 0.5, y: e.y, foe: true });
   g.enemies = g.enemies.filter((k) => k !== e);
   g.stats.kills++;
+  for (const f of g.formations) if (f.target === e.id) f.kills++;
   // Espólios: outra forma de obter couro, ferro, armas, seda e gemas.
   const roll = g.rng.next();
   if (e.kind === 'spider') {

@@ -38,6 +38,7 @@ import {
   type TaskKind,
 } from '../sim/game';
 import { carryBonus } from '../sim/gear';
+import { rowClass } from '../sim/formation';
 import { sizeRot } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS } from '../sim/storage';
 import { CENTER_X, CENTER_Y, SURFACE_H, SURFACE_W } from '../sim/world';
@@ -789,6 +790,15 @@ export class Renderer {
     };
 
     // sombra
+    if (c.formation >= 0) {
+      // Anel da formação: azul = linha de frente, dourado = meio, verde = retaguarda.
+      const cls = rowClass(c);
+      ctx.strokeStyle = cls === 0 ? 'rgba(90,160,255,0.9)' : cls === 1 ? 'rgba(255,210,70,0.9)' : 'rgba(110,255,150,0.9)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(feetX, py + 15.4, 7, 2.8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (!inTower) {
       ctx.fillStyle = 'rgba(0,0,0,0.26)';
       ctx.beginPath();

@@ -1,6 +1,7 @@
 import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H, SURFACE_W } from '../sim/world';
 import { SIDE_NAME } from '../sim/combat';
-import type { Stance } from '../sim/types';
+import type { MineAccess, Stance } from '../sim/types';
+import { membersOf, rowClass } from '../sim/formation';
 import { weaponOf } from '../sim/gear';
 import { TOWER_ID } from '../data/structs';
 import {
@@ -142,6 +143,8 @@ const STANCE_HELP: Record<Stance, string> = {
 };
 
 const MAX_COLONISTS_UI = 12;
+const EXP_STATE: Record<string, string> = { gathering: 'Reunindo', descending: 'Descendo', exploring: 'Explorando', fighting: 'Em combate', returning: 'Voltando', holding: 'Em posição' };
+const CLASS_ICON = ['🛡️', '✨', '🏹'];
 /** Itens que deixam a colônia mais atraente: recrutamento, beleza e cultura. */
 const ATTRACT_KEYS = ['recruit_board', 'bookshelf', 'banner', 'fountain', 'statue', 'crystal_statue', 'flowerpot', 'rug'];
 const $ = (id: string) => document.getElementById(id)!;
@@ -174,6 +177,7 @@ export class Hud {
   private onlyRole = false;
   private queueCmd = false;
   private resHtml = '';
+  private mineShown = false;
   private alertHtml = '';
   private seenAlert = -1;
   private crewHtml = '';
@@ -218,6 +222,7 @@ export class Hud {
     });
     $('res').addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('[data-open="visitors"]')) this.openVisitors();
+      if ((e.target as HTMLElement).closest('[data-open="mine"]')) this.openMine();
     });
     $('crew').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-crew]');
@@ -382,6 +387,7 @@ export class Hud {
               this.toast('Ronda limpa: patrulha pelas torres, postos e portões');
             },
           },
+          { label: 'Mina', icon: '⛏️', hint: () => (g.mineBuilt ? { closed: 'fechada', military: 'só militares', miners: 'mineradores', open: 'liberada' }[g.mineAccess] : 'não construída'), run: () => this.openMine() },
           { label: 'Esquadrão', icon: '🛡️', run: () => this.openSquad() },
         ],
       },
@@ -1028,6 +1034,46 @@ export class Hud {
     );
   }
 
+  /** Quem pode entrar na mina e a expedição militar. `first` = acabou de abrir. */
+  openMine(first = false): void {
+    const g = this.game;
+    const opts: Array<[MineAccess, string, string, string]> = [
+      ['closed', '🔒', 'Fechar a mina', 'Ninguém desce. Mais seguro, mas sem minérios nem cristais.'],
+      ['military', '⚔️', 'Só expedições militares', 'Recomendado: soldados descem em formação, lutam e trazem o que acharem. Civis ficam na superfície.'],
+      ['miners', '⛏️', 'Mineradores e militares', 'Quem tem a função Minerador (ou prioridade 1 em mineração) e os soldados podem descer por conta própria.'],
+      ['open', '🚪', 'Liberar para todos', 'Qualquer colono pode ir às cavernas buscar itens. Arriscado: criaturas matam quem se aventura sozinho.'],
+    ];
+    this.openModal(
+      () => {
+        const f = g.expedition();
+        const members = f ? membersOf(g, f) : [];
+        const order = f ? f.order.map((id) => g.colonists.find((c) => c.id === id)).filter(Boolean) : [];
+        const expo = f
+          ? `<div class="sec">Expedição em andamento · ${EXP_STATE[f.state]}</div>
+             <p class="hint">${members.length} soldado(s) · blocos explorados: ${f.explored.length}/7 · criaturas abatidas: ${f.kills}. Formação (frente → trás): ${order.map((c) => `${CLASS_ICON[rowClass(c!)]}${c!.name}`).join(' ')}</p>
+             <button class="big danger" data-act="recall" ${f.state === 'returning' ? 'disabled' : ''}>Chamar de volta</button>`
+          : `<div class="sec">Expedição</div>
+             <p class="hint">Envia os soldados do esquadrão (descansados, com vida e comida) para explorar as cavernas em formação: os mais fortes de corpo a corpo na frente, arqueiros e magos atrás, todos focando o mesmo inimigo. Voltam sozinhos se a vida cair, a comida acabar ou houver invasão.</p>
+             <button class="big" data-act="go">🧭 Enviar expedição</button>`;
+        return `<h2>⛏️ Mina</h2>
+          ${first ? '<p class="hint"><b>A mina foi aberta!</b> Antes de alguém descer, escolha quem pode entrar. Você pode mudar depois em Militares → Mina.</p>' : ''}
+          <div class="sec">Quem pode entrar</div>
+          <div class="units">${opts
+            .map(([k, ic, t, d]) => `<button class="unit ${g.mineAccess === k && !g.minePrompt ? 'on' : ''}" data-act="acc" data-k="${k}"><b>${ic} ${t}</b><small>${d}</small></button>`)
+            .join('')}</div>
+          ${expo}`;
+      },
+      {
+        acc: (d) => g.setMineAccess(d.k as MineAccess),
+        go: () => {
+          const err = g.startExpedition();
+          this.toast(err ?? 'Expedição a caminho da mina!');
+        },
+        recall: () => g.recallExpedition(),
+      },
+    );
+  }
+
   /** Viajantes que pedem para entrar na colônia. */
   openVisitors(): void {
     const g = this.game;
@@ -1160,6 +1206,11 @@ export class Hud {
     $('season').classList.toggle('plant', isPlantingSeason(g.tick));
     $('mission').textContent = `Lingotes ${Math.min(g.countItem('ingot'), g.mission.target)}/${g.mission.target} · 👥 ${g.colonists.length}`;
     this.updateMenu();
+    if (g.minePrompt && !this.mineShown) {
+      this.mineShown = true;
+      this.openMine(true);
+    }
+    if (!g.minePrompt) this.mineShown = false;
     this.updateAlerts();
     this.updateResources();
     this.updateCrew();
@@ -1233,6 +1284,7 @@ export class Hud {
       chip(itemIcon('bread'), food, lowFood ? 'low' : '', lowFood ? 'Pouca comida!' : 'Comida') +
       chip(itemIcon('ingot'), counts.ingot ?? 0, 'goal', `Missão: ${g.mission.target} lingotes`) +
       `<span class="rc">👥 ${g.colonists.length}</span>` +
+      (g.expedition() ? `<button class="rc exp" data-open="mine">🧭 ${EXP_STATE[g.expedition()!.state]}</button>` : '') +
       (g.offers.length > 0 ? `<button class="rc visitor" data-open="visitors">👤 ${g.offers.length} viajante(s)</button>` : '');
     if (html !== this.resHtml) {
       this.resHtml = html;
