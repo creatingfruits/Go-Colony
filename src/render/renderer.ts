@@ -472,7 +472,7 @@ export class Renderer {
         if (e.y === y && e.status.length) statusIcons.push([statusEmoji(e.status), e.x * TILE + 8, e.y * TILE - 12]);
       }
       for (const m of game.minions) {
-        if (m.y === y) this.drawMinionUnit(m, alpha, T, hpBars);
+        if (m.y === y) this.drawMinionUnit(m, alpha, T, hpBars, carried);
       }
       for (const c of game.colonists) {
         if (c.y === y) this.drawColonist(c, alpha, T, labels, hpBars, bubbles, zzz, carried, lights);
@@ -887,7 +887,7 @@ export class Renderer {
   }
 
   /** Aliados invocados: esqueletos, lobos e espíritos espectrais, golens. */
-  private drawMinionUnit(m: Minion, alpha: number, T: number, hpBars: Array<[number, number, number, string?]>): void {
+  private drawMinionUnit(m: Minion, alpha: number, T: number, hpBars: Array<[number, number, number, string?]>, carried: Array<[ItemType, number, number]>): void {
     const { ctx, game } = this;
     const def = MINIONS[m.kind];
     const t = m.t < 1 && game.speed > 0 ? Math.min(1, m.t + alpha / def.move) : m.t;
@@ -898,6 +898,7 @@ export class Renderer {
     const feetY = py + 15;
     const col = ELEMENT_INFO[m.element].color;
     const spectral = m.kind === 'wolf' || m.kind === 'wisp';
+    if (m.carry) carried.push([m.carry.type, px + 4, py - 3]);
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.beginPath();
     ctx.ellipse(feetX, feetY + 0.4, 5, 1.7, 0, 0, Math.PI * 2);

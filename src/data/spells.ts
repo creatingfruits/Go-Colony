@@ -95,12 +95,12 @@ export const SPELLS: Spell[] = [
   sp({ id: 'drain', name: 'Drenar vida', school: 'attack', element: 'shadow', level: 5, cost: 20, cd: 38, range: 7, kind: 'drain', power: 9, icon: '🩸', desc: 'Fere o inimigo e cura o mago.' }),
   sp({ id: 'curse', name: 'Maldição', school: 'control', element: 'shadow', level: 6, cost: 23, cd: 100, range: 8, kind: 'debuff', power: 0, status: { kind: 'weak', ticks: 240, power: 1 }, icon: '☠️', desc: 'O inimigo enfraquece e causa muito menos dano.' }),
   // Necromante
-  sp({ id: 'raise', name: 'Reanimar', school: 'rare', element: 'arcane', archetype: 'necromancer', level: 2, cost: 23, cd: 125, range: 9, kind: 'raise', power: 0, summon: 'skeleton', duration: 650, icon: '💀', desc: 'Ergue um inimigo morto como esqueleto aliado.' }),
+  sp({ id: 'raise', name: 'Reanimar', school: 'rare', element: 'arcane', archetype: 'necromancer', level: 2, cost: 23, cd: 125, range: 9, kind: 'raise', power: 0, summon: 'skeleton', duration: 1400, icon: '💀', desc: 'Ergue um inimigo morto como esqueleto aliado. Luta e, em paz, ajuda na base até sumir.' }),
   sp({ id: 'deathwave', name: 'Onda da morte', school: 'rare', element: 'arcane', archetype: 'necromancer', level: 7, cost: 39, cd: 112, range: 8, kind: 'aoe', power: 14, radius: 3, status: { kind: 'fear', ticks: 60, power: 1 }, icon: '👻', desc: 'Onda de energia da morte: fere e apavora.' }),
   // Invocador
-  sp({ id: 'summon_wolf', name: 'Invocar lobo', school: 'rare', element: 'arcane', archetype: 'summoner', level: 2, cost: 21, cd: 150, range: 6, kind: 'summon', power: 0, summon: 'wolf', duration: 700, icon: '🐺', desc: 'Um lobo espectral luta a seu lado.' }),
-  sp({ id: 'summon_wisp', name: 'Invocar espírito', school: 'rare', element: 'arcane', archetype: 'summoner', level: 4, cost: 26, cd: 175, range: 6, kind: 'summon', power: 0, summon: 'wisp', duration: 700, icon: '🔮', desc: 'Um espírito elemental atira à distância.' }),
-  sp({ id: 'summon_golem', name: 'Invocar golem', school: 'rare', element: 'arcane', archetype: 'summoner', level: 7, cost: 52, cd: 375, range: 6, kind: 'summon', power: 0, summon: 'golem', duration: 900, icon: '🗿', desc: 'Um golem de pedra enorme protege o grupo.' }),
+  sp({ id: 'summon_wolf', name: 'Invocar lobo', school: 'rare', element: 'arcane', archetype: 'summoner', level: 2, cost: 21, cd: 150, range: 6, kind: 'summon', power: 0, summon: 'wolf', duration: 1500, icon: '🐺', desc: 'Um lobo espectral luta a seu lado e, em paz, carrega itens até sumir.' }),
+  sp({ id: 'summon_wisp', name: 'Invocar espírito', school: 'rare', element: 'arcane', archetype: 'summoner', level: 4, cost: 26, cd: 175, range: 6, kind: 'summon', power: 0, summon: 'wisp', duration: 1500, icon: '🔮', desc: 'Um espírito elemental atira à distância e ajuda a carregar na base.' }),
+  sp({ id: 'summon_golem', name: 'Invocar golem', school: 'rare', element: 'arcane', archetype: 'summoner', level: 7, cost: 52, cd: 375, range: 6, kind: 'summon', power: 0, summon: 'golem', duration: 2000, icon: '🗿', desc: 'Um golem enorme protege o grupo e, em paz, carrega muita coisa até sumir.' }),
   // Metamorfo
   ...(['rabbit:1:10', 'boar:2:14', 'deer:3:12', 'spider:4:18', 'goblin:5:20', 'bat:6:16', 'golem:7:30'] as const).map((d) => {
     const [form, level, cost] = d.split(':');

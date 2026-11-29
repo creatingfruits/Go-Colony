@@ -433,7 +433,7 @@ export class Game {
   }
 
   /** Pilhas disponíveis para a colônia: chão + baús que não são pessoais. */
-  private *shared(): Generator<[number, Item]> {
+  *shared(): Generator<[number, Item]> {
     for (const e of this.items) yield e;
     for (const [i, list] of this.chests) if (this.roomOwner[i] < 0) for (const it of list) yield [i, it];
   }
@@ -2948,7 +2948,7 @@ export class Game {
    * Recolhe até `want` itens: da pilha do tile e, se ainda couber, de outras pilhas do mesmo
    * tipo no mesmo baú ou nos tiles vizinhos (é para isso que serve a bolsa).
    */
-  private gather(i: number, type: ItemType, want: number): { count: number; dur?: number } | null {
+  gather(i: number, type: ItemType, want: number): { count: number; dur?: number } | null {
     const first = this.takeAt(i, type, want);
     if (!first) return null;
     let got = first.count;
@@ -3290,7 +3290,10 @@ export class Game {
         anchor: w.anchor.slice(),
         rot: w.rot.slice(),
       },
-      items: [...this.items.values()].map((it) => ({ ...it })),
+      // O que as criaturas invocadas carregam volta ao chão no save (elas não são salvas).
+      items: [...this.items.values()].map((it) => ({ ...it })).concat(
+        this.minions.filter((m) => m.carry).map((m) => ({ type: m.carry!.type, x: m.x, y: m.y, count: m.carry!.count, ...(m.carry!.dur !== undefined ? { dur: m.carry!.dur } : {}) }) as Item),
+      ),
       blueprints: [...this.blueprints].map(([i, b]) => [
         i,
         // Quem carregava material perde a entrega ao salvar: zera o "a caminho".

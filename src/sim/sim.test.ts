@@ -8,7 +8,7 @@ import { damageColonist, damageStruct, killEnemy } from './combat';
 import { commandOptions } from './commands';
 import { efficiency, moodFactors } from './needs';
 import { findPath, pathPolicy } from './pathfinding';
-import { addStatus, hasStatus, makeMage, mageCombat, refreshSpells, spellPower } from './magic';
+import { addStatus, spawnMinion, hasStatus, makeMage, mageCombat, refreshSpells, spellPower } from './magic';
 import { SPELLS, type Archetype, type Element } from '../data/spells';
 import { armorReduction, weaponOf } from './gear';
 import { colonistAttack } from './combat';
@@ -3007,7 +3007,7 @@ describe('magia', () => {
     expect(g.corpses.find((k) => k.x === cx + 4)).toBeUndefined(); // o corpo foi usado
     run(g, 200);
     expect(foe.hp < foe.maxHp || !g.enemies.includes(foe)).toBe(true); // esqueleto atacou
-    run(g, 700);
+    run(g, 1500);
     expect(g.minions).toHaveLength(0);
   });
 
@@ -3111,5 +3111,86 @@ describe('magia', () => {
     for (const id of ['mana_potion', 'oak_staff', 'crystal_staff', 'arcane_staff']) expect(RECIPES.some((r) => r.out[id])).toBe(true);
     expect(ITEMS.arcane_staff.focus!).toBeGreaterThan(ITEMS.crystal_staff.focus!);
     expect(ITEMS.crystal_staff.focus!).toBeGreaterThan(ITEMS.oak_staff.focus!);
+  });
+});
+
+describe('criaturas invocadas ajudam na base', () => {
+  const setup = (kind: 'skeleton' | 'wolf' | 'golem' = 'golem') => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const w = g.world;
+    for (let dy = -10; dy <= 10; dy++) for (let dx = -14; dx <= 14; dx++) {
+      const i = w.index(cx + dx, cy + dy);
+      w.tiles[i] = Tile.Grass;
+      w.trees[i] = 0;
+      w.structure[i] = 0;
+      w.anchor[i] = 0;
+      w.crop[i] = 0;
+    }
+    g.enemies = g.enemies.filter((e) => e.cave);
+    g.options.raids = 'off';
+    for (const k of g.colonists) {
+      k.x = k.fx = cx - 12;
+      k.y = k.fy = cy - 9;
+      for (const wt of Object.keys(k.work)) k.work[wt as keyof typeof k.work] = 0;
+      k.equipCheck = Infinity;
+      k.stashAt = Infinity;
+    }
+    const owner = g.colonists[0];
+    const m = spawnMinion(g, owner, kind, cx - 11, cy - 9, 3000);
+    return { g, cx, cy, owner, m };
+  };
+
+  it('levam itens soltos para a zona de estoque', () => {
+    const { g, cx, cy, m } = setup();
+    for (let k = 0; k < 4; k++) {
+      const i = g.world.index(cx + 8 + (k % 2), cy + 4 + Math.floor(k / 2));
+      g.world.zone[i] = 1;
+    }
+    g.refreshCache();
+    g.placeItem('wood', 12, cx - 3, cy);
+    run(g, 700);
+    const inStock = [...g.items.entries()].filter(([i, it]) => g.world.zone[i] === 1 && it.type === 'wood').reduce((a, [, it]) => a + it.count, 0);
+    expect(inStock).toBeGreaterThanOrEqual(12);
+    expect(g.minions).toContain(m);
+  });
+
+  it('entregam material às obras', () => {
+    const { g, cx, cy } = setup('skeleton');
+    const bi = g.world.index(cx + 3, cy + 3);
+    g.blueprints.set(bi, { kind: S('wall_wood'), work: 100, total: 100, need: { wood: 4 }, have: {}, incoming: {} } as never);
+    g.refreshCache();
+    g.placeItem('wood', 4, cx - 2, cy);
+    run(g, 500);
+    const bp = g.blueprints.get(bi);
+    expect(!bp || (bp.have.wood ?? 0) >= 1 || (bp.incoming.wood ?? 0) >= 1).toBe(true);
+  });
+
+  it('largam tudo no chão e as marcas somem quando a criatura expira', () => {
+    const { g, cx, cy, m } = setup();
+    g.world.zone[g.world.index(cx + 8, cy + 4)] = 1;
+    g.refreshCache();
+    const stoneNow = (): number => [...g.items.values()].filter((it) => it.type === 'stone').reduce((a, it) => a + it.count, 0);
+    const before = stoneNow();
+    g.placeItem('stone', 6, cx - 4, cy);
+    run(g, 40, undefined, 5);
+    m.until = g.tick + 1;
+    run(g, 5);
+    expect(g.minions).not.toContain(m);
+    expect([...g.claims.keys()].filter((k) => k.startsWith('item:') || k.startsWith('dest:'))).toHaveLength(0);
+    expect(stoneNow()).toBe(before + 6);
+  });
+
+  it('param de trabalhar e seguem o dono quando há combate', () => {
+    const { g, cx, cy, m, owner } = setup();
+    g.placeItem('wood', 12, cx - 3, cy);
+    g.world.zone[g.world.index(cx + 8, cy + 4)] = 1;
+    g.refreshCache();
+    run(g, 30);
+    g.squad.drafted = true;
+    run(g, 10);
+    expect(m.job).toBeUndefined();
+    expect(m.carry).toBeUndefined();
+    void owner;
   });
 });

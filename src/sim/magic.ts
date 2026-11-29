@@ -4,6 +4,7 @@ import { MOVE_TICKS, manhattan, skillLevel } from './common';
 import { killEnemy } from './combat';
 import type { Game } from './game';
 import { findPath } from './pathfinding';
+import { dismissMinionWork, minionShouldFollow, minionWorkStep } from './minionwork';
 import type { Colonist, Enemy, MageData, Minion, Status, StatusKind } from './types';
 
 /**
@@ -285,7 +286,10 @@ export function spawnMinion(g: Game, owner: Colonist, kind: Minion['kind'], x: n
   const boost = 1 + magicLevel(owner) * 0.05;
   const hp = Math.round(def.hp * boost);
   const mine = g.minions.filter((k) => k.owner === owner.id);
-  if (mine.length >= 3 + Math.floor(magicLevel(owner) / 4)) g.minions = g.minions.filter((k) => k !== mine[0]); // o mais antigo se vai
+  if (mine.length >= 3 + Math.floor(magicLevel(owner) / 4)) {
+    dismissMinionWork(g, mine[0]);
+    g.minions = g.minions.filter((k) => k !== mine[0]); // o mais antigo se vai
+  }
   const m: Minion = {
     id: g.nextId++,
     kind,
@@ -423,6 +427,7 @@ export function updateMinion(g: Game, m: Minion): void {
   const owner = g.colonists.find((k) => k.id === m.owner);
   if (g.tick >= m.until || m.hp <= 0 || !owner) {
     g.emit({ k: 'spell', x: m.x + 0.5, y: m.y + 0.5, tx: m.x + 0.5, ty: m.y + 0.5, el: 'shadow', kind: 'shift' });
+    dismissMinionWork(g, m);
     g.minions = g.minions.filter((k) => k !== m);
     return;
   }
@@ -472,6 +477,7 @@ export function updateMinion(g: Game, m: Minion): void {
     }
   };
   if (foe) {
+    if (m.job || m.carry) dismissMinionWork(g, m); // luta: larga o serviço
     if (foe.x !== m.x) m.facing = foe.x > m.x ? 1 : -1;
     if (bd <= def.range) {
       if (m.cd <= 0) {
@@ -485,9 +491,28 @@ export function updateMinion(g: Game, m: Minion): void {
     step(foe.x, foe.y);
     return;
   }
-  // Sem inimigos: acompanha o dono (e atravessa portais com ele).
+  // Sem inimigos: ajuda na base (se o dono não está lutando) ou acompanha o dono.
   const od = manhattan(m.x, m.y, owner.x, owner.y);
-  if (w.inCave(m.x) !== w.inCave(owner.x) || od > 30) {
+  const sameLayer = w.inCave(m.x) === w.inCave(owner.x);
+  if (minionShouldFollow(g, !!owner.fighting) || !sameLayer) {
+    if (m.job || m.carry) dismissMinionWork(g, m);
+  } else if (
+    minionWorkStep(g, m, (tile) => {
+      const x = tile % w.width;
+      const y = Math.floor(tile / w.width);
+      if (manhattan(x, y, m.x, m.y) !== 1 || !w.canPass(x, y) || g.minions.some((k) => k !== m && k.x === x && k.y === y) || g.enemies.some((e) => e.x === x && e.y === y)) return false;
+      if (x !== m.x) m.facing = x > m.x ? 1 : -1;
+      m.fx = m.x;
+      m.fy = m.y;
+      m.x = x;
+      m.y = y;
+      m.t = 0;
+      return true;
+    })
+  ) {
+    return;
+  }
+  if (!sameLayer || od > 30) {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1]]) {
       if (w.canPass(owner.x + dx, owner.y + dy)) {
         m.x = m.fx = owner.x + dx;
@@ -495,7 +520,7 @@ export function updateMinion(g: Game, m: Minion): void {
         break;
       }
     }
-  } else if (od > 3) step(owner.x, owner.y);
+  } else if (od > 3 && !m.job) step(owner.x, owner.y);
 }
 
 /** Recupera e lança no tick do mago em combate livre (fora de formação). */

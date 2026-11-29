@@ -265,6 +265,25 @@ export interface Minion {
   flash: number;
   until: number;
   status: Status[];
+  /** Serviço de base em andamento (carregar, levar material, colher, cortar). */
+  job?: MinionJob;
+  /** Item nas mãos (devolvido ao chão se a criatura sumir). */
+  carry?: { type: ItemType; count: number; dur?: number };
+}
+
+export interface MinionJob {
+  kind: 'haul' | 'supply' | 'harvest' | 'chop';
+  /** Haul/supply: 0 indo buscar, 1 indo entregar. Colheita/corte: 0 indo, 1 trabalhando. */
+  phase: 0 | 1;
+  /** Tile do item (haul/supply) ou do alvo (colheita/corte). */
+  target: number;
+  /** Haul: tile de destino. Supply: tile da obra. */
+  dest: number;
+  type?: ItemType;
+  /** Trabalho restante (colheita/corte) em ticks. */
+  work: number;
+  path: number[];
+  claims: string[];
 }
 
 export type Weather = 'clear' | 'rain' | 'snow';
