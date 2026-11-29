@@ -875,6 +875,10 @@ export class Game {
     if (this.squad.drafted === on) return;
     this.squad.drafted = on;
     this.squad.version++;
+    if (!on) {
+      // Postos escolhidos pelo jogo valem só durante o alerta.
+      for (const c of this.colonists) if (c.autoPost) c.post = -1;
+    }
     this.log(on ? 'Esquadrão Alfa convocado.' : 'Esquadrão Alfa dispensado.', 'info');
   }
 
@@ -1698,7 +1702,7 @@ export class Game {
         colonistAttack(this, c, foe.enemy, foe.dist);
         return;
       }
-      if (c.hp < 50 && foe.dist <= 6 && c.task?.kind !== 'flee') {
+      if (c.hp < 50 && foe.dist <= 6 && c.task?.kind !== 'flee' && !this.hasTowerDuty(c)) {
         this.abortTask(c);
         this.startFlee(c, foe.enemy);
       }
@@ -1732,8 +1736,21 @@ export class Game {
     c.ambience = Math.min(10, sum * 0.8 + cl);
   }
 
+  /**
+   * Arqueiro com torre à disposição (a sua ou uma livre) vai para o alto dela em vez de brigar
+   * a pé: do contrário ele larga a subida a cada inimigo que se aproxima e fica "piscando".
+   */
+  hasTowerDuty(c: Colonist): boolean {
+    if (c.inTower >= 0 || c.hp < 30) return c.inTower >= 0;
+    const manual = c.post >= 0 && this.isTower(c.post) && (!c.autoPost || this.squad.drafted);
+    if (manual) return true;
+    if (!this.squad.drafted || !c.squad || weaponOf(c).range <= 1) return false;
+    return this.freeTower(c) >= 0;
+  }
+
   wantsFight(c: Colonist, dist: number, e: Enemy): boolean {
     if (c.hp < 25) return false;
+    if (this.hasTowerDuty(c)) return false;
     if (this.squad.drafted && c.squad) {
       const reach = this.squad.stance === 'hold' ? 5 : this.squad.stance === 'charge' ? 40 : 12;
       if (dist <= reach) return true;

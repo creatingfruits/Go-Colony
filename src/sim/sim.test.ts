@@ -2386,3 +2386,57 @@ describe('velocidade e ferramentas novas', () => {
     for (const k of [1, 2, 3, 4, 5]) expect(CROPS[k].yield).toBeLessThanOrEqual(3);
   });
 });
+
+describe('arqueiros nas torres sob ataque', () => {
+  it('sobem e ficam na torre mesmo com invasores já perto (sem piscar nem descer para lutar a pé)', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const w = g.world;
+    for (let dy = -14; dy <= 14; dy++) for (let dx = -16; dx <= 16; dx++) {
+      const i = w.index(cx + dx, cy + dy);
+      w.tiles[i] = Tile.Grass;
+      w.trees[i] = 0;
+      w.structure[i] = 0;
+      w.anchor[i] = 0;
+    }
+    const t1 = w.index(cx + 6, cy - 2);
+    const t2 = w.index(cx + 6, cy + 3);
+    w.structure[t1] = S('tower');
+    w.structure[t2] = S('tower');
+    g.refreshCache();
+    g.items.clear();
+    g.placeItem('arrow', 60, cx - 3, cy);
+    const arch = g.colonists.slice(0, 2);
+    for (const a of arch) {
+      a.squad = true;
+      a.equip.weapon = { type: 'bow', dur: 300 };
+      a.equipCheck = Infinity;
+      a.stashAt = Infinity;
+    }
+    for (const k of g.colonists.slice(2)) k.x = k.fx = 5;
+    g.enemies.length = 0;
+    g.setDrafted(true);
+    for (let k = 0; k < 4; k++) g.spawnEnemy(cx + 11, cy - 4 + k * 3, 'raider');
+    const exits = new Map<number, number>();
+    const was = new Map<number, number>();
+    run(g, 400, () => {
+      for (const a of arch) {
+        if (a.inTower < 0 && (was.get(a.id) ?? -1) >= 0) exits.set(a.id, (exits.get(a.id) ?? 0) + 1);
+        was.set(a.id, a.inTower);
+      }
+    }, 1);
+    for (const a of arch) {
+      expect(a.inTower).toBeGreaterThanOrEqual(0);
+      expect(exits.get(a.id) ?? 0).toBe(0);
+    }
+    expect(g.enemies.filter((e) => !e.cave).length).toBeLessThan(4); // as torres derrubaram invasores
+    // Fim do alerta: descem e o posto automático some.
+    for (const e of [...g.enemies]) killEnemy(g, e);
+    g.setDrafted(false);
+    run(g, 5);
+    for (const a of arch) {
+      expect(a.inTower).toBe(-1);
+      expect(a.post).toBe(-1);
+    }
+  });
+});
