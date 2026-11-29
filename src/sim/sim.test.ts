@@ -937,12 +937,13 @@ describe('cama própria e quarto', () => {
     const c = exhaust(g, g.colonists[0].id);
     let onBed = false;
     run(g, 1200, () => {
-      if (c.sleeping && c.task?.dest === bed) onBed = true;
+      if (c.sleeping && c.task?.dest === bed && !onBed) {
+        onBed = true;
+        expect([c.x, c.y]).toEqual([cx + 9, cy + 1]);
+      }
       expect(c.groundSleep).toBe(0);
     }, 5);
     expect(onBed).toBe(true);
-    expect(c.x).toBe(cx + 9);
-    expect(c.y).toBe(cy + 1);
   });
 
   it('ao dormir na cama ela passa a ser dele; outros não a usam', () => {
