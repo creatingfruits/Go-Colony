@@ -24,6 +24,7 @@ import {
 } from '../art/sprites';
 import { settings } from '../ui/settings';
 import { CULTURES } from '../data/villages';
+import { LAND_X, LAND_Y } from '../sim/village';
 import type { Npc } from '../sim/npc';
 import { CROPS, ITEMS, STRUCTS, type ItemType } from '../data/defs';
 import { ELEMENT_INFO, MINIONS } from '../data/spells';
@@ -496,6 +497,26 @@ export class Renderer {
     this.effects.drawWorld(ctx, camera.zoom);
 
     this.drawPatrol(T, lw);
+    // Terreno de aldeias: ao construir ou marcar zonas, a área proibida fica à mostra.
+    if (!cave && (this.overlay.tool === 'build' || this.overlay.tool === 'zone')) {
+      for (const v of game.villages) {
+        const lx = v.x - LAND_X;
+        const ly = v.y - LAND_Y;
+        if (lx > x1 || lx + LAND_X * 2 + 1 < x0 || ly > y1 || ly + LAND_Y * 2 + 1 < y0) continue;
+        const rx = lx * TILE;
+        const ry = ly * TILE;
+        const rw = (LAND_X * 2 + 1) * TILE;
+        const rh = (LAND_Y * 2 + 1) * TILE;
+        ctx.fillStyle = 'rgba(210,50,50,0.2)';
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = 'rgba(255,90,90,0.9)';
+        ctx.lineWidth = 2 * lw;
+        ctx.strokeRect(rx, ry, rw, rh);
+        ctx.setLineDash([]);
+        notes.push([v.discovered ? `🚫 Terreno de ${v.name}` : '🚫 Terreno de aldeia', v.x * TILE + 8, (v.y + LAND_Y - 1) * TILE]);
+      }
+    }
     // Seleção, caminho do colono selecionado, ponto do esquadrão e retângulo da ferramenta.
     this.drawSelection(T, lw);
     const rally = game.squad.rally;

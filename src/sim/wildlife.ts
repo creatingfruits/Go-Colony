@@ -33,6 +33,7 @@ const STEPS: ReadonlyArray<readonly [number, number]> = [
 const roamable = (g: Game, x: number, y: number): boolean => {
   const w = g.world;
   if (x < 1 || y < 1 || x >= SURFACE_W - 1 || y >= SURFACE_H - 1 || !w.isWalkable(x, y)) return false;
+  if (g.villageAt[w.index(x, y)] !== 0) return false; // os bichos não entram nas aldeias
   const t = w.tiles[w.index(x, y)];
   return t === Tile.Grass || t === Tile.Dirt || t === Tile.Sand;
 };

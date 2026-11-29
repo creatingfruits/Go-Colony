@@ -23,6 +23,7 @@ export function commandOptions(g: Game, c: Colonist, idx: number): CommandOption
   const x = idx % w.width;
   const y = Math.floor(idx / w.width);
   const out: CommandOption[] = [];
+  if (g.villageAt[idx] !== 0) return out; // nada de aldeias se comanda (camas, bancadas, baús, lavouras)
   const item = g.items.get(idx);
 
   if (item) {
@@ -79,6 +80,8 @@ type Start = 'started' | 'done' | 'fail';
 
 function start(g: Game, c: Colonist, cmd: Command): Start {
   const w = g.world;
+  const target = 'idx' in cmd ? cmd.idx : 'station' in cmd ? cmd.station : -1;
+  if (target >= 0 && g.villageAt[target] !== 0) return 'fail';
   switch (cmd.k) {
     case 'move': {
       if (c.x === cmd.x && c.y === cmd.y) return 'done';

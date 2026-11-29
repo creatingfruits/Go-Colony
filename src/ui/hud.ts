@@ -652,6 +652,12 @@ export class Hud {
           }
         }
         break;
+      case 'villageTile':
+        if (sel.type === 'tile') {
+          const v = g.villages[g.villageAt[sel.idx] - 1];
+          if (v?.discovered) this.openVillages(v.id);
+        }
+        break;
       case 'toggleSquad':
         if (sel.type === 'colonist') g.toggleSquadMember(sel.id);
         break;
@@ -784,6 +790,10 @@ export class Hud {
   /** Conteúdo do baú: pilhas, filtro de categoria e retirada de itens. */
   openChest(idx: number): void {
     const g = this.game;
+    if (g.villageAt[idx] !== 0) {
+      this.toast('Isso pertence a uma aldeia.');
+      return;
+    }
     const render = (): string => {
       if (!g.isChest(idx)) return '<h2>Baú removido</h2>';
       const list = g.chests.get(idx) ?? [];

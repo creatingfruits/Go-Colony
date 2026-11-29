@@ -98,7 +98,7 @@ export function spawnRaid(g: Game, side: 0 | 1 | 2 | 3 = g.rng.int(4) as 0 | 1 |
     const back = g.rng.int(9) - 4;
     const x = Math.max(2, Math.min(SURFACE_W - 3, anchor.x + (side < 2 ? back : lat)));
     const y = Math.max(2, Math.min(SURFACE_H - 3, anchor.y + (side < 2 ? lat : back)));
-    if (!w.isWalkable(x, y) || g.enemies.some((e) => e.x === x && e.y === y)) continue;
+    if (!w.isWalkable(x, y) || g.villageAt[w.index(x, y)] !== 0 || g.enemies.some((e) => e.x === x && e.y === y)) continue;
     const roll = g.rng.next();
     const kind: EnemyKind = roll < 0.2 && days > 5 ? 'brute' : roll < 0.45 && days > 2 ? 'archer' : 'raider';
     spawnEnemy(g, x, y, kind, scale);

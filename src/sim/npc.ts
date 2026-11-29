@@ -88,24 +88,33 @@ export function spawnNpc(g: Game, v: Village, kind: NpcKind, x: number, y: numbe
   return n;
 }
 
-/** Cria os habitantes e guardas de uma aldeia (uma vez, ao ficar ativa). */
+/** Habitantes e guardas que a aldeia deve mostrar, conforme a população e os guardas atuais. */
+const targetFolk = (v: Village): number => Math.max(3, Math.min(16, Math.round(v.pop * 0.5)));
+const targetGuards = (v: Village): number => Math.max(2, Math.min(10, v.guards));
+
+/** Cria (e depois completa) os habitantes e guardas de uma aldeia ativa: a população visível acompanha o crescimento. */
 function populate(g: Game, v: Village): void {
-  if (g.npcsOf.has(v.id)) return;
   g.npcsOf.add(v.id);
   const points = v.points.filter(([t]) => walkable(g, t));
   if (points.length === 0) return;
   const w = g.world;
-  const folk = Math.max(3, Math.min(14, Math.round(v.pop * 0.6)));
-  const guards = Math.max(2, Math.min(8, v.guards));
+  let folk = 0;
+  let guards = 0;
+  for (const n of g.npcs) {
+    if (n.village !== v.id || n.mission) continue;
+    if (n.kind === 'guard') guards++;
+    else if (n.kind === 'villager') folk++;
+  }
   const place = (kind: NpcKind, pool: Array<[number, string]>): void => {
     const [tile] = pool[g.vrng.int(pool.length)];
     const x = tile % w.width;
     const y = Math.floor(tile / w.width);
     spawnNpc(g, v, kind, x, y);
   };
-  for (let i = 0; i < folk; i++) place('villager', points);
   const posts = points.filter(([, k]) => k === 'tower' || k === 'barracks' || k === 'yard' || k === 'plaza');
-  for (let i = 0; i < guards; i++) place('guard', posts.length ? posts : points);
+  // No máximo 3 por vez: a vila "enche" aos poucos depois de crescer sem ninguém olhando.
+  for (let i = 0, add = Math.min(3, targetFolk(v) - folk); i < add; i++) place('villager', points);
+  for (let i = 0, add = Math.min(2, targetGuards(v) - guards); i < add; i++) place('guard', posts.length ? posts : points);
 }
 
 /** Aldeias com alguém por perto (colono ou câmera) ficam ativas e têm habitantes se movendo. */

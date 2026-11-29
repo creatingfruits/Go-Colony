@@ -31,7 +31,7 @@ import { updateNpcs, type Npc } from './npc';
 import type { LedgerEntry } from './diplomacy';
 import { updateEvents, type Letter } from './events';
 import { startVillageSiege, villageRaidStep } from './siege';
-import { createVillages, newVillageRng, updateVillages, type Village } from './village';
+import { createVillages, inVillageLand, newVillageRng, updateVillages, type Village } from './village';
 import { findDiningSpot, mealContext, MEAL_BUFF_TICKS, type DiningSpot } from './dining';
 import { FOREST_CROP } from '../data/crops';
 import {
@@ -759,6 +759,7 @@ export class Game {
     for (let y = r.y0; y <= r.y1; y++) {
       for (let x = r.x0; x <= r.x1; x++) {
         const i = w.index(x, y);
+        if (this.villageAt[i] !== 0) continue; // nada de aldeias se demole
         if (w.structure[i]) {
           const a = w.anchorOf(i);
           if (done.has(a)) continue;
@@ -772,6 +773,7 @@ export class Game {
 
   removeFloor(i: number): boolean {
     const w = this.world;
+    if (this.villageAt[i] !== 0) return false;
     const f = w.floor[i];
     if (!f) return false;
     w.floor[i] = 0;
@@ -799,6 +801,7 @@ export class Game {
     for (let y = r.y0; y <= r.y1; y++) {
       for (let x = r.x0; x <= r.x1; x++) {
         const i = w.index(x, y);
+        if (this.villageAt[i] !== 0 || this.inVillageLand(x, y)) continue; // zonas não valem em terreno de aldeia
         const t = w.tiles[i];
         if (what === 'erase') {
           if (w.zone[i]) n++;
@@ -861,7 +864,7 @@ export class Game {
         const ty = y + dy;
         if (!w.inBounds(tx, ty) || w.inCave(tx) !== w.inCave(x)) return null;
         const i = w.index(tx, ty);
-        if (this.bpCover.has(i) || this.villageAt[i] !== 0) return null; // terreno de aldeia é de outro povo
+        if (this.bpCover.has(i) || this.villageAt[i] !== 0 || this.inVillageLand(tx, ty)) return null; // terreno de aldeia é de outro povo
         if (isFloor) {
           const t = w.tiles[i];
           if (t === Tile.Water || t === Tile.Shallow || t === Tile.Stone || w.trees[i] || w.floor[i] === kind - FLOOR_BASE) return null;
@@ -887,7 +890,10 @@ export class Game {
     for (let y = r.y0; y <= r.y1 && !lacking; y += sh) {
       for (let x = r.x0; x <= r.x1; x += sw) {
         const tiles = this.placementTiles(kind, x, y, rot);
-        if (!tiles) continue;
+        if (!tiles) {
+          if (this.inVillageLand(x, y)) reason = 'Terreno de uma aldeia: não se constrói por perto';
+          continue;
+        }
         const i = w.index(x, y);
         if (kind === MINE_ENTRANCE) {
           if (this.mineBuilt || [...this.blueprints.values()].some((b) => b.kind === MINE_ENTRANCE)) {
@@ -957,7 +963,7 @@ export class Game {
 
   addBill(station: number, recipe: string): Bill | null {
     const rec = RECIPE_BY_ID[recipe];
-    if (!rec || this.world.structure[station] !== rec.station) return null;
+    if (!rec || this.world.structure[station] !== rec.station || this.villageAt[station] !== 0) return null;
     const bill: Bill = { id: this.nextBill++, recipe, mode: 'count', amount: 5, done: 0, paused: false };
     const list = this.bills.get(station) ?? [];
     list.push(bill);
@@ -1025,6 +1031,7 @@ export class Game {
   assignPost(id: number, post: number): void {
     const c = this.colonists.find((k) => k.id === id);
     if (!c) return;
+    if (post >= 0 && this.villageAt[post] !== 0) return; // torres de aldeias não são nossas
     if (c.inTower >= 0 && c.inTower !== post) this.exitTower(c);
     c.post = post;
     c.autoPost = false;
@@ -1301,6 +1308,11 @@ export class Game {
     }
   }
 
+  /** Esta posição é terreno de aldeia (ou a faixa de proteção em volta dela)? */
+  inVillageLand(x: number, y: number): boolean {
+    return inVillageLand(this, x, y);
+  }
+
   /** Agenda uma represália da aldeia (cerco e ataque) daqui a algum tempo. */
   scheduleVillageRaid(v: Village, power: number): void {
     if (this.options.villages === 'peaceful') return;
@@ -1463,9 +1475,10 @@ export class Game {
       }
     } else if (r === 1) {
       for (let tries = 0; tries < 60; tries++) {
-        const x = 8 + this.rng.int(SURFACE_W - 16);
-        const y = 8 + this.rng.int(SURFACE_H_ - 16);
-        if (!w.isWalkable(x, y) || Math.abs(x - CENTER_X) + Math.abs(y - CENTER_Y) < 18) continue;
+        // Meteoros caem a distância razoável da colônia (o mapa é grande) e nunca em terreno de aldeia.
+        const x = Math.max(8, Math.min(SURFACE_W - 8, Math.round(this.colony.x) + this.rng.int(161) - 80));
+        const y = Math.max(8, Math.min(SURFACE_H_ - 8, Math.round(this.colony.y) + this.rng.int(131) - 65));
+        if (!w.isWalkable(x, y) || Math.abs(x - CENTER_X) + Math.abs(y - CENTER_Y) < 18 || this.inVillageLand(x, y)) continue;
         this.produce('ore', 4 + this.rng.int(4), x, y);
         this.placeItem('gem', 1 + this.rng.int(2), x, y);
         this.emit({ k: 'crash', x: x + 0.5, y: y + 0.5 });
@@ -1900,6 +1913,7 @@ export class Game {
   /** Dá a cama a um colono (ou a libera com `null`). */
   assignBed(bedIdx: number, colonistId: number | null): void {
     const w = this.world;
+    if (this.villageAt[bedIdx] !== 0) return; // camas de aldeias não são nossas
     if (!w.structure[bedIdx] || !STRUCTS[w.structure[bedIdx]].comfort) return;
     const prevOwner = this.bedOwner.get(bedIdx);
     if (colonistId === null) {

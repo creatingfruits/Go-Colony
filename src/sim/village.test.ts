@@ -128,3 +128,112 @@ describe('terreno das aldeias', () => {
     expect(g.placementTiles(1, x, y)).toBeNull();
   });
 });
+
+import { commandOptions } from './commands';
+import { describe as describeSel } from '../ui/inspect';
+import { LAND_X, LAND_Y } from './village';
+import { CHEST_ID } from './storage';
+
+describe('aldeias: propriedade e interação', () => {
+  const find = (g: Game, v: { id: number }, pred: (id: number) => boolean): number => {
+    for (let i = 0; i < g.world.structure.length; i++) if (g.world.structure[i] && g.villageAt[i] === v.id && pred(g.world.structure[i])) return i;
+    return -1;
+  };
+
+  it('não se constrói, planta nem demole perto de aldeias (e a mensagem explica)', () => {
+    const g = new Game(920);
+    const v = g.villages[0];
+    const x = v.x + 34;
+    const y = v.y;
+    expect(g.inVillageLand(x, y)).toBe(true);
+    expect(g.placementTiles(1, x, y)).toBeNull();
+    const r = g.placeBlueprint(1, { x0: x, y0: y, x1: x + 2, y1: y + 2 });
+    expect(r.placed).toBe(0);
+    expect(r.reason).toMatch(/aldeia/);
+    expect(g.paintZone('farm', 1, { x0: v.x - 30, y0: v.y - 8, x1: v.x - 20, y1: v.y - 2 })).toBe(0);
+    expect(g.paintZone('stock', 0, { x0: v.x + LAND_X - 4, y0: v.y, x1: v.x + LAND_X, y1: v.y + 2 })).toBe(0);
+    // longe de aldeias continua livre
+    expect(g.inVillageLand(g.colony.x, g.colony.y)).toBe(false);
+    expect(g.paintZone('stock', 0, { x0: Math.round(g.colony.x) + 2, y0: Math.round(g.colony.y) - 2, x1: Math.round(g.colony.x) + 5, y1: Math.round(g.colony.y) })).toBeGreaterThan(0);
+    // um pouco além da faixa dá para construir (se o terreno permitir)
+    let free = 0;
+    for (let dy = -10; dy <= 10; dy++) if (g.placementTiles(1, v.x + LAND_X + 2, v.y + dy)) free++;
+    for (let dx = -10; dx <= 10; dx++) if (g.placementTiles(1, v.x + dx, v.y + LAND_Y + 2)) free++;
+    expect(free).toBeGreaterThan(0);
+    // demolir também não
+    const wall = find(g, v, () => true);
+    expect(g.demolish(wall)).toBe(false);
+    expect(g.demolishRect({ x0: v.x - 5, y0: v.y - 5, x1: v.x + 5, y1: v.y + 5 })).toBe(0);
+  });
+
+  it('não dá para usar camas, bancadas, torres e baús de aldeias', () => {
+    const g = new Game(920);
+    const c = g.colonists[0];
+    for (const v of g.villages) {
+      const bed = find(g, v, (id) => id >= 20 && id <= 22);
+      if (bed >= 0) {
+        g.assignBed(bed, c.id);
+        expect(g.bedOwner.get(bed)).toBeUndefined();
+        expect(c.bed).not.toBe(bed);
+        expect(commandOptions(g, c, bed)).toHaveLength(0);
+      }
+      const chest = find(g, v, (id) => id === CHEST_ID);
+      if (chest >= 0) {
+        expect(g.cache.chest).not.toContain(chest);
+        const card = describeSel(g, { type: 'tile', idx: chest });
+        expect(card?.actions.some((a) => a.act === 'openChest')).toBe(false);
+        expect(card?.lines.some(([k]) => k === 'Pertence a')).toBe(true);
+      }
+      const station = find(g, v, (id) => id >= 40 && id <= 52);
+      if (station >= 0) {
+        expect(g.addBill(station, 'plank')).toBeNull();
+        expect(commandOptions(g, c, station)).toHaveLength(0);
+      }
+      const tower = v.towers[0];
+      if (tower !== undefined) {
+        g.assignPost(c.id, tower);
+        expect(c.post).not.toBe(tower);
+      }
+    }
+  });
+
+  it('desenvolvem-se mesmo longe do jogador e, ao chegar perto, a vila mostra o que cresceu', () => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    const v = g.villages[0];
+    for (const c of g.colonists) c.x = c.fx = Math.round(g.colony.x);
+    const b0 = v.built;
+    const pop0 = v.pop;
+    for (let i = 0; i < 4800 * 8; i++) {
+      g.step();
+      if (i % 100 === 0) for (const c of g.colonists) c.hunger = 100;
+    }
+    expect(g.npcs.filter((n) => n.village === v.id)).toHaveLength(0); // ninguém simulado: poupa processamento
+    expect(v.built).toBeGreaterThan(b0);
+    expect(v.pop).toBeGreaterThanOrEqual(pop0);
+    g.viewer = { x: v.x, y: v.y };
+    for (let i = 0; i < 400; i++) g.step();
+    const folk = g.npcs.filter((n) => n.village === v.id && n.kind === 'villager').length;
+    expect(folk).toBeGreaterThanOrEqual(Math.min(6, Math.round(v.pop * 0.5)));
+  }, 120000);
+
+  it('depois de pronta, a aldeia segue se expandindo em subúrbios fora da muralha', () => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    const v = g.villages.find((k) => k.culture === 'farming') ?? g.villages[0];
+    expect(v.steps.length).toBeGreaterThan(v.baseSteps);
+    v.built = v.baseSteps; // como se já tivesse terminado a vila
+    v.progress = 0;
+    const outside = (x: number, y: number): boolean => Math.abs(x - v.x) > 24 || Math.abs(y - v.y) > 22;
+    let beyond = 0;
+    for (let i = 0; i < 4800 * 14; i++) {
+      g.step();
+      if (i % 100 === 0) for (const c of g.colonists) c.hunger = 100;
+    }
+    for (let y = v.y - LAND_Y; y <= v.y + LAND_Y; y++) for (let x = v.x - LAND_X; x <= v.x + LAND_X; x++) if (g.villageAt[g.world.index(x, y)] === v.id && outside(x, y)) beyond++;
+    expect(v.built).toBeGreaterThan(v.baseSteps);
+    expect(beyond).toBeGreaterThan(10);
+    // tudo continua dentro da faixa protegida
+    for (let i = 0; i < g.villageAt.length; i++) if (g.villageAt[i] === v.id) expect(g.inVillageLand(i % g.world.width, Math.floor(i / g.world.width))).toBe(true);
+  }, 200000);
+});

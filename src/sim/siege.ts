@@ -47,7 +47,7 @@ export function startVillageSiege(g: Game, v: Village, power: number): void {
     const depth = g.vrng.int(7) - 3;
     const x = anchor.x + (side < 2 ? depth : lat);
     const y = anchor.y + (side < 2 ? lat : depth);
-    if (!w.isWalkable(x, y) || g.enemies.some((e) => e.x === x && e.y === y)) continue;
+    if (!w.isWalkable(x, y) || g.villageAt[w.index(x, y)] !== 0 || g.enemies.some((e) => e.x === x && e.y === y)) continue;
     const r = g.vrng.next();
     const kind: EnemyKind = r < MIX[v.culture][0] ? 'raider' : r < MIX[v.culture][0] + MIX[v.culture][1] ? 'archer' : 'brute';
     const e = spawnEnemy(g, x, y, kind, scale);

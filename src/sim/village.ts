@@ -21,6 +21,8 @@ export interface Village {
   y: number;
   /** Passos de construção da cultura e quantos já foram feitos. */
   steps: string[];
+  /** Quantos passos fazem a aldeia "completa"; os seguintes são expansões. */
+  baseSteps: number;
   built: number;
   progress: number;
   /** Origem (canto superior esquerdo) de cada passo que usa terreno próprio, por índice do passo. */
@@ -73,6 +75,15 @@ const CELL_H = 8;
 const RING_X = 24;
 const RING_Y = 22;
 const ECON_TICKS = 600;
+/** Área reservada da aldeia (retângulo ao redor do centro): o jogador não constrói nem planta ali. */
+export const LAND_X = 42;
+export const LAND_Y = 39;
+
+/** Este tile é terreno de alguma aldeia (ou a faixa de proteção em volta dela)? */
+export function inVillageLand(g: Game, x: number, y: number): boolean {
+  for (const v of g.villages) if (Math.abs(x - v.x) <= LAND_X && Math.abs(y - v.y) <= LAND_Y) return true;
+  return false;
+}
 
 export const stanceOf = (v: Village): Stance => (v.war || v.relation <= -25 ? 'hostile' : v.relation >= 25 ? 'friendly' : 'neutral');
 
@@ -392,6 +403,8 @@ function buildStep(g: Game, v: Village, i: number): void {
   const prefab = PREFABS[kind];
   const slot = v.slots[i];
   if (!prefab || !slot) return;
+  // Expansões só em terreno bom (sem aterrar lagos nem montanhas); senão o passo é pulado.
+  if (i >= v.baseSteps && landScore(g, slot[0] + 4, slot[1] + 4, 4) < 0.7) return;
   // Centraliza a construção dentro da célula.
   const ox = slot[0] + Math.floor((CELL_W - prefab.w) / 2);
   const oy = slot[1] + Math.floor((CELL_H - prefab.h) / 2);
@@ -406,13 +419,36 @@ const landScore = (g: Game, x: number, y: number, r: number): number => {
   let n = 0;
   for (let dy = -r; dy <= r; dy += 2) {
     for (let dx = -r; dx <= r; dx += 2) {
-      const t = w.tiles[w.index(x + dx, y + dy)];
       n++;
+      if (!w.inBounds(x + dx, y + dy)) continue;
+      const t = w.tiles[w.index(x + dx, y + dy)];
       if (t === Tile.Grass || t === Tile.Dirt) ok++;
     }
   }
   return ok / n;
 };
+
+/** Células do anel externo (fora da muralha), onde a aldeia se expande com o tempo. */
+function outerCellOrigins(): Array<[number, number]> {
+  const cells: Array<{ cx: number; cy: number; d: number }> = [];
+  for (let cy = -4; cy <= 4; cy++) for (let cx = -4; cx <= 4; cx++) if (Math.max(Math.abs(cx), Math.abs(cy)) === 4) cells.push({ cx, cy, d: cx * cx * 0.7 + cy * cy });
+  cells.sort((a, b) => a.d - b.d);
+  return cells.map((c) => [c.cx * CELL_W - 4, c.cy * CELL_H - 3] as [number, number]);
+}
+
+/** Passos de expansão (depois de terminar a vila): subúrbios com casas, campos e prédios da cultura. */
+function expansionSteps(culture: Culture): string[] {
+  const common = ['house', 'field', 'house', 'storehouse', 'tower', 'house', 'field', 'house'];
+  const extra: Record<Culture, string[]> = {
+    military: ['barracks', 'yard', 'tower', 'barracks'],
+    trade: ['market', 'storehouse', 'market', 'house'],
+    farming: ['field', 'field', 'workshop:mill', 'house'],
+    arcane: ['library', 'library', 'workshop:arcane_table', 'house'],
+    mining: ['workshop:smithy', 'workshop:furnace', 'storehouse', 'house'],
+    hunters: ['camp', 'camp', 'workshop:tannery', 'camp'],
+  };
+  return [...common, ...extra[culture]];
+}
 
 function cellOrigins(): Array<[number, number]> {
   const cells: Array<{ cx: number; cy: number; d: number }> = [];
@@ -459,6 +495,7 @@ export function createVillages(g: Game, count = MAX_VILLAGES): void {
       x: best.x,
       y: best.y,
       steps: [...def.build],
+      baseSteps: def.build.length,
       built: 0,
       progress: 0,
       slots: [],
@@ -493,12 +530,16 @@ export function createVillages(g: Game, count = MAX_VILLAGES): void {
     };
     // Reserva um terreno por passo (as muralhas não usam).
     const cells = cellOrigins();
+    const outer = outerCellOrigins();
+    v.baseSteps = v.steps.length;
+    v.steps.push(...expansionSteps(culture));
     let c = 0;
-    v.slots = v.steps.map((s) => {
+    let oc = 0;
+    v.slots = v.steps.map((s, i) => {
       const kind = s.split(':')[0];
       if (kind === 'wall') return null;
       if (kind === 'plaza') return [v.x - 4, v.y - 3] as [number, number];
-      const o = cells[c++ % cells.length];
+      const o = i < v.baseSteps ? cells[c++ % cells.length] : outer[oc++ % outer.length];
       return [v.x + o[0], v.y + o[1]] as [number, number];
     });
     for (const [item, perDay] of Object.entries(def.production)) v.stock[item] = Math.round(perDay * (1 + rng.next() * 2));

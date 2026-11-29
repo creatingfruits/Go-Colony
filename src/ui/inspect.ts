@@ -204,6 +204,24 @@ function tileCard(game: Game, idx: number): Card {
   const crop = w.crop[idx];
   const tile = w.tiles[idx];
 
+  // Terreno de aldeia: só dá para olhar. Nada de baús, camas, bancadas ou ordens.
+  const vid = game.villageAt[idx];
+  if (vid !== 0) {
+    const v = game.villages[vid - 1];
+    const def = struct ? buildable(struct) : null;
+    const known = !!v?.discovered;
+    const lines: Array<[string, string]> = [['Pertence a', known ? `${CULTURES[v.culture].icon} ${v.name}` : 'uma aldeia ainda desconhecida']];
+    if (crop > 0) lines.push(['Plantação', CROPS[crop].name]);
+    lines.push(['Posição', `${x}, ${y}`], ['Atenção', 'Propriedade de outro povo: não dá para usar, mexer ou ver o que há dentro.']);
+    return {
+      title: def?.name ?? (crop > 0 ? CROPS[crop].name : 'Terreno da aldeia'),
+      icon: known ? CULTURES[v.culture].icon : '🏘️',
+      lines,
+      actions: known ? [{ label: '🏘️ Ver aldeia', act: 'villageTile' }] : [],
+      ...(struct ? { info: `struct:${struct}` } : {}),
+    };
+  }
+
   if (item) {
     const itemInfo = ITEMS[item.type];
     info = `item:${item.type}`;
@@ -366,7 +384,7 @@ function tileCard(game: Game, idx: number): Card {
   if (!title) {
     title = TILE_NAME[tile] ?? 'Terreno';
     icon = TILE_ICON[tile] ?? '🌿';
-    lines.push(['Terreno', tile === Tile.Water ? 'Intransitável' : tile === Tile.Shallow ? 'Rasa: lenta, dá para atravessar' : tile === Tile.Cave ? 'Chão da caverna' : 'Livre para construir']);
+    lines.push(['Terreno', tile === Tile.Water ? 'Intransitável' : tile === Tile.Shallow ? 'Rasa: lenta, dá para atravessar' : tile === Tile.Cave ? 'Chão da caverna' : game.inVillageLand(x, y) ? 'Terreno de aldeia: não se constrói por perto' : 'Livre para construir']);
   }
   lines.push(['Posição', `${x}, ${y}`]);
   // Qualquer coisa tocada pode virar uma ordem direta para um colono específico.
