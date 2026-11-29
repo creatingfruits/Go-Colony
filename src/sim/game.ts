@@ -26,11 +26,13 @@ import {
   type WorkType,
 } from '../data/defs';
 import { MINE_ENTRANCE, STAIRS, TABLE_ID, BLOCKS } from '../data/structs';
+import { traitRate } from './traits';
 import { findDiningSpot, mealContext, MEAL_BUFF_TICKS, type DiningSpot } from './dining';
 import { FOREST_CROP } from '../data/crops';
 import {
   DAY_TICKS,
   FISH_WORK,
+  hourOf,
   CHOP_WORK,
   MINE_WORK,
   MOVE_TICKS,
@@ -1866,9 +1868,9 @@ export class Game {
     pathPolicy.allowCave = this.canEnterCave(c);
     const sleeping = c.task?.kind === 'sleep' && c.task.stage === 'work';
     c.sleeping = sleeping;
-    c.hunger = Math.max(0, c.hunger - (sleeping ? 0.006 : 0.012) * this.options.needs);
+    c.hunger = Math.max(0, c.hunger - (sleeping ? 0.006 : 0.012) * this.options.needs * traitRate(c.id, 'hunger'));
     // Cada colono se cansa num ritmo um pouco diferente (evita todos dormirem juntos).
-    if (!sleeping) c.energy = Math.max(0, c.energy - (0.024 + (c.id % 5) * 0.002) * this.options.needs);
+    if (!sleeping) c.energy = Math.max(0, c.energy - (0.024 + (c.id % 5) * 0.002) * this.options.needs * traitRate(c.id, 'energy'));
     if (c.hunger <= 0) c.hp -= 0.05;
     else if (c.hp < 100 && c.hunger > 30) c.hp = Math.min(100, c.hp + (sleeping ? 0.03 : 0.012));
     if (c.groundSleep > 0) c.groundSleep--;
@@ -2635,7 +2637,11 @@ export class Game {
     const inside = (x: number, y: number, slack = 0): boolean => !w.inCave(c.x) === !w.inCave(x) && Math.hypot(x - home.x, y - home.y) <= home.r + slack;
     let tx = c.x;
     let ty = c.y;
-    if (!w.inCave(c.x) && !inside(c.x, c.y, 3)) {
+    const gather = this.eveningSpot(c);
+    if (gather) {
+      tx = gather.x;
+      ty = gather.y;
+    } else if (!w.inCave(c.x) && !inside(c.x, c.y, 3)) {
       // Longe da colônia: volta para um ponto livre perto do centro.
       for (let k = 0; k < 12; k++) {
         const x = Math.round(home.x + (this.rng.next() - 0.5) * home.r);
@@ -2661,6 +2667,26 @@ export class Game {
     if (!path || path.length === 0) return false;
     if (!c.bubble && this.rng.int(100) < 10) this.say(c, c.mood > 70 ? '😊' : c.mood < 45 ? '😞' : '🙂', 50);
     return this.begin(c, 'wander', { tx, ty, sx: tx, sy: ty }, path, 1);
+  }
+
+  /** À noite, quem está à toa se junta perto de fogueira, mesa ou fonte (a colônia ganha vida e eles conversam). */
+  private eveningSpot(c: Colonist): { x: number; y: number } | null {
+    const w = this.world;
+    const h = hourOf(this.tick);
+    if (w.inCave(c.x) || h < 18 || h >= 23 || this.rng.int(100) >= 55) return null;
+    const spots: number[] = [...this.cache.table];
+    for (const i of this.cache.station) if (w.structure[i] === 40) spots.push(i);
+    for (const i of this.cache.decor) if (STRUCTS[w.structure[i]]?.key === 'fountain') spots.push(i);
+    if (spots.length === 0) return null;
+    const s = spots[this.rng.int(spots.length)];
+    const sx = s % w.width;
+    const sy = Math.floor(s / w.width);
+    for (let k = 0; k < 6; k++) {
+      const x = sx + this.rng.int(5) - 2;
+      const y = sy + this.rng.int(5) - 2;
+      if (w.canPass(x, y) && !w.structure[w.index(x, y)] && !this.inForeignRoom(c, w.index(x, y))) return { x, y };
+    }
+    return null;
   }
 
   /** Dois colonos ociosos conversam: o iniciador vai até o parceiro, que espera parado. */

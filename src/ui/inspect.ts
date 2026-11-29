@@ -25,6 +25,7 @@ import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { SEAT_BONUS } from '../sim/game';
 import { CHAIR_ID, BALLISTA_ID, BOARD_ID, GATES, POST_ID, SPIKES_ID, TOWER_ID } from '../data/structs';
 import { Tile } from '../sim/world';
+import { TRAIT_INFO, traitOf } from '../data/traits';
 
 export interface CardAction {
   label: string;
@@ -107,6 +108,7 @@ function colonistCard(game: Game, c: Colonist): Card {
   const eff = efficiency(c);
   const lines: Array<[string, string]> = [
     ['Função', `${ROLE_ICON[c.role]} ${ROLE_NAME[c.role]}${c.focus ? ` · foco: ${WORK_NAME[c.focus]}` : ''}`],
+    ['Traço', `${TRAIT_INFO[traitOf(c.id)].icon} ${TRAIT_INFO[traitOf(c.id)].name} · ${TRAIT_INFO[traitOf(c.id)].desc}`],
     ['Tarefa', taskLabel(c) + (c.task && c.task.kind !== 'sleep' && c.task.kind !== 'guard' ? ` (${c.task.tx}, ${c.task.ty})` : '')],
     ['Desempenho', `${Math.round(eff.mult * 100)}%${eff.notes.length ? ` (${eff.notes.map(([l]) => l).join(', ')})` : ''}`],
   ];

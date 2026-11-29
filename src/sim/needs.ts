@@ -1,6 +1,7 @@
 import type { Colonist } from './types';
 import { armorWeight, warmth } from './gear';
 import { isWinter } from './common';
+import { traitOf } from '../data/traits';
 import type { Game } from './game';
 
 export interface Efficiency {
@@ -23,6 +24,9 @@ export function efficiency(c: Colonist): Efficiency {
   else if (c.mood >= 85) add('Muito feliz', 1.1);
   if (c.hp < 40) add('Muito ferido', 0.7);
   else if (c.hp < 70) add('Ferido', 0.9);
+  const trait = traitOf(c.id);
+  if (trait === 'diligent') add('Esforçado', 1.1);
+  else if (trait === 'lazy') add('Preguiçoso', 0.9);
   let mult = 1;
   for (const [, f] of notes) mult *= f;
   return { mult: Math.max(0.3, Math.min(1.3, mult)), notes };
@@ -45,7 +49,11 @@ export function moodFactors(g: Game, c: Colonist): Array<[string, number]> {
   else out.push(['Sem cama própria', -3]);
   if (c.groundSleep > 0) out.push(['Dormiu no chão', -10]);
   if (c.bedBonus > 0) out.push(['Dormiu bem', 8]);
-  if (c.social > 0) out.push(['Conversou com alguém', 8]);
+  const trait = traitOf(c.id);
+  if (c.social > 0) out.push(['Conversou com alguém', trait === 'social' ? 14 : 8]);
+  else if (trait === 'social' && g.tick - c.lastChat > 4800) out.push(['Sente falta de conversar', -6]);
+  if (trait === 'optimist') out.push(['Otimista', 6]);
+  else if (trait === 'pessimist') out.push(['Pessimista', -6]);
   if (c.ambience >= 1) out.push(['Ambiente agradável', Math.round(c.ambience)]);
   const wearing = c.equip.clothes;
   if (!wearing) out.push(['Sem roupa', -12]);

@@ -1,5 +1,6 @@
 import { ITEMS, STRUCTS } from '../data/defs';
 import { BREAKABLE, SPIKES_ID, TOWER_ID } from '../data/structs';
+import { traitOf } from '../data/traits';
 import { manhattan, skillLevel } from './common';
 import { armorReduction, weaponOf, wear } from './gear';
 import type { Game } from './game';
@@ -115,7 +116,7 @@ export function nearestEnemy(g: Game, x: number, y: number, max: number): { enem
 
 /** Aplica dano a um colono, reduzido pela armadura (que também se desgasta). */
 export function damageColonist(g: Game, c: Colonist, raw: number): void {
-  const dmg = Math.max(1, Math.round(raw * (1 - armorReduction(c)) * (hasStatus(c, 'ward') ? 0.6 : 1)));
+  const dmg = Math.max(1, Math.round(raw * (1 - armorReduction(c)) * (hasStatus(c, 'ward') ? 0.6 : 1) * (traitOf(c.id) === 'tough' ? 0.85 : 1)));
   if (c.form) {
     // Metamorfo: a criatura leva o golpe; quando cai, o mago volta inteiro.
     c.form.hp -= dmg;
