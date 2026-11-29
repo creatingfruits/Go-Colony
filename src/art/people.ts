@@ -48,7 +48,14 @@ export interface PersonPose {
   t: number;
   held: { icon: string; color: string } | null;
   flash: boolean;
+  /** Animação específica da atividade (mexer panela, serrar, carregar...). */
+  act?: PersonAct | null;
+  /** Item levado nos braços (sprite 16x16) e se a pilha é grande. */
+  carry?: HTMLCanvasElement | null;
+  carryBig?: boolean;
 }
+
+export type PersonAct = 'carry' | 'stir' | 'saw' | 'stoke' | 'crank' | 'weave' | 'bend' | 'scrape' | 'eat' | 'talk';
 
 export const SKINS = ['#f2c9a0', '#e8b890', '#d9a273', '#c68b5c', '#a8714a', '#f5d2b0'];
 export const HAIRS = ['#3b2a20', '#7a4a22', '#d8b04a', '#1d1d24', '#a33a2a', '#c8c8c8'];
@@ -254,6 +261,12 @@ export function drawPerson(ctx: Ctx, look: PersonLook, pose: PersonPose): void {
     ctx.rotate(-Math.PI / 2);
     ctx.translate(0, 3.4);
   }
+  const act = pose.lying ? null : (pose.act ?? null);
+  // Inclinação do corpo conforme a atividade (para frente ao plantar/raspar, para trás ao carregar).
+  const lean =
+    act === 'bend' ? 0.4 + Math.sin(pose.t * 3.2) * 0.1 : act === 'scrape' ? 0.28 : act === 'carry' ? -0.07 : act === 'stoke' ? 0.14 : act === 'saw' ? 0.12 : 0;
+  if (lean) ctx.rotate(lean);
+  const T = pose.t;
   const breathe = pose.moving ? 0 : Math.sin(pose.t * 2.2) * 0.12;
   const s = Math.sin(pose.walk);
   const shirt = look.bare ? look.skin : look.shirt;
@@ -268,7 +281,19 @@ export function drawPerson(ctx: Ctx, look: PersonLook, pose: PersonPose): void {
     dot(ctx, hx, hy, 1.15, look.skin);
     return [hx, hy];
   };
-  arm(-3, -farA, look.bare ? look.skin : shade(shirt, 0.85));
+  const farColor = look.bare ? look.skin : shade(shirt, 0.85);
+  const armTo = (sx: number, hx: number, hy: number, color: string): void => {
+    limb(ctx, sx, -10.6 + breathe, hx, hy, color, 1.9, 0.55);
+    dot(ctx, hx, hy, 1.15, look.skin);
+  };
+  const sinT = Math.sin(T * 9);
+  if (act === 'carry') armTo(-3, 2.4, -8.7 + (pose.moving ? Math.sin(pose.walk * 2) * 0.35 : 0), farColor);
+  else if (act === 'saw') armTo(-3, 3.2 + Math.sin(T * 9) * 1.5, -8.4, farColor);
+  else if (act === 'weave') armTo(-3, 2.8 + sinT * 1.3, -8.6, farColor);
+  else if (act === 'bend') armTo(-3, 5.4 + Math.sin(T * 4 + 1) * 0.8, -4.2 + Math.cos(T * 4) * 0.8, farColor);
+  else if (act === 'eat' || act === 'stir' || act === 'stoke' || act === 'crank' || act === 'scrape') arm(-3, 0.14, farColor);
+  else if (act === 'talk') arm(-3, 0.3 + Math.sin(T * 4) * 0.1, farColor);
+  else arm(-3, -farA, farColor);
 
   // pernas
   const leg = (x: number, phase: number) => {
@@ -330,8 +355,59 @@ export function drawPerson(ctx: Ctx, look: PersonLook, pose: PersonPose): void {
   if (pose.working || pose.fighting) a = pose.swing;
   else if (held) a = 0.55;
   else a = pose.moving ? -0.5 * s : -0.12;
-  const hand = arm(3.1, a, look.bare ? look.skin : shirt);
-  if (held) {
+  const frontColor = look.bare ? look.skin : shirt;
+  let hand: [number, number];
+  const bob = pose.moving ? Math.sin(pose.walk * 2) * 0.35 : 0;
+  if (act === 'carry') {
+    // Os dois braços seguram o item na frente do peito.
+    if (pose.carry) {
+      const big = pose.carryBig ? 10.5 : 8;
+      ctx.drawImage(pose.carry, 4.6 - big / 2 + 0.6, -9.4 + bob - big / 2, big, big);
+    }
+    hand = [4.2, -8.2 + bob];
+    armTo(3.1, hand[0], hand[1], frontColor);
+  } else if (act === 'stir') {
+    hand = [4.8 + Math.cos(T * 7) * 1.2, -8.4 + Math.sin(T * 7) * 0.9];
+    armTo(3.1, hand[0], hand[1], frontColor);
+    lin(ctx, hand[0], hand[1], hand[0] + 1.8, hand[1] + 2.4, '#8a5a2c', 0.8);
+    ell(ctx, hand[0] + 2, hand[1] + 2.7, 0.9, 0.7, '#b07a40', 0.4, false);
+  } else if (act === 'stoke') {
+    hand = [5 + Math.sin(T * 3) * 1.5, -9.2];
+    armTo(3.1, hand[0], hand[1], frontColor);
+    lin(ctx, hand[0], hand[1], hand[0] + 3.4, hand[1] - 0.4, '#6b7480', 0.8);
+  } else if (act === 'crank') {
+    hand = [4.4 + Math.cos(T * 4) * 1.8, -9.4 + Math.sin(T * 4) * 1.8];
+    armTo(3.1, hand[0], hand[1], frontColor);
+    lin(ctx, 4.4, -9.4, hand[0], hand[1], '#8a5a2c', 0.7);
+  } else if (act === 'saw') {
+    hand = [3.6 + Math.sin(T * 9) * 1.5, -8.8];
+    armTo(3.1, hand[0], hand[1], frontColor);
+    // serra e tábua
+    poly(ctx, [hand[0], hand[1] - 0.6, hand[0] + 7, hand[1] - 0.2, hand[0] + 7, hand[1] + 0.9, hand[0], hand[1] + 0.5], '#c8ccd2', 0.45);
+    for (let k = 0; k < 6; k++) lin(ctx, hand[0] + 0.8 + k, hand[1] + 0.9, hand[0] + 1.1 + k, hand[1] + 1.6, '#8e939c', 0.3);
+    rbox(ctx, 6.6, -7.4, 6, 1.7, 0.4, '#b88a4c', 0.5);
+  } else if (act === 'weave') {
+    hand = [4.4 - sinT * 1.3, -8.6];
+    armTo(3.1, hand[0], hand[1], frontColor);
+    lin(ctx, 2.8 + sinT * 1.3, -8.6, hand[0], hand[1], '#e8e0c0', 0.35);
+  } else if (act === 'bend') {
+    hand = [6.2 + Math.sin(T * 4) * 0.8, -3.6 + Math.sin(T * 4 + 1.6) * 1.2];
+    armTo(3.1, hand[0], hand[1], frontColor);
+  } else if (act === 'scrape') {
+    hand = [5.4 + Math.sin(T * 10) * 1.6, -5.4];
+    armTo(3.1, hand[0], hand[1], frontColor);
+    lin(ctx, hand[0], hand[1], hand[0] + 2.2, hand[1] + 0.4, '#c8ccd2', 0.7);
+  } else if (act === 'eat') {
+    hand = [2.7, -12.6 + Math.sin(T * 8) * 0.5];
+    armTo(3.1, hand[0], hand[1], frontColor);
+    if (pose.carry) ctx.drawImage(pose.carry, hand[0] - 1.6, hand[1] - 3.4, 5, 5);
+  } else if (act === 'talk') {
+    hand = [3.1 + Math.sin(1.2 + Math.sin(T * 6) * 0.4) * 4.5, -10.6 + Math.cos(1.2 + Math.sin(T * 6) * 0.4) * 4.5];
+    armTo(3.1, hand[0], hand[1], frontColor);
+  } else {
+    hand = arm(3.1, a, frontColor);
+  }
+  if (held && !act) {
     ctx.save();
     ctx.translate(hand[0], hand[1]);
     ctx.rotate(pose.working || pose.fighting ? Math.PI - a : 0.35);

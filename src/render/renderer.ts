@@ -16,6 +16,7 @@ import {
   structSprite,
   treeSprites,
   type EnemyArt,
+  type PersonAct,
   type PersonLook,
   type PersonPose,
 } from '../art/sprites';
@@ -61,6 +62,19 @@ const HAND_FOR: Partial<Record<TaskKind, { slot: 'axe' | 'pickaxe' | 'hammer' | 
 const HEAD_HAT: Record<string, { kind: 'leathercap' | 'wool'; color: string }> = {
   leather_cap: { kind: 'leathercap', color: '#8a5a2c' },
   wool_hat: { kind: 'wool', color: '#c04a4a' },
+};
+
+/** Animação do colono em cada tipo de bancada (as demais usam o martelo). */
+const STATION_ACT: Record<string, PersonAct> = {
+  campfire: 'stir',
+  kitchen: 'stir',
+  brewery: 'stir',
+  sawmill: 'saw',
+  furnace: 'stoke',
+  mill: 'crank',
+  loom: 'weave',
+  medbench: 'weave',
+  tannery: 'scrape',
 };
 
 /** Escuridão e tom quente conforme a hora do dia. */
@@ -677,17 +691,38 @@ export class Renderer {
     } else if (c.equip.weapon) {
       held = { icon: ITEMS[c.equip.weapon.type].icon, color: ITEMS[c.equip.weapon.type].color ?? '#aab4bf' };
     }
+    // Atividade específica: mexer panela, serrar, tecer, plantar, comer, conversar, carregar...
+    let act: PersonAct | null = null;
+    let carrySpr: HTMLCanvasElement | null = null;
+    if (task && task.stage === 'work' && !c.fighting && !c.sleeping) {
+      if (task.kind === 'craft') act = STATION_ACT[STRUCTS[game.world.structure[game.world.index(task.tx, task.ty)]]?.key ?? ''] ?? null;
+      else if (task.kind === 'sow' || task.kind === 'harvest') act = 'bend';
+      else if (task.kind === 'eat') {
+        act = 'eat';
+        if (task.itemType) carrySpr = itemSprite(task.itemType);
+      } else if (task.kind === 'chat' || task.kind === 'chatwait') act = 'talk';
+    }
+    if (!act && c.carrying && !working && !c.fighting && !c.sleeping) {
+      act = 'carry';
+      carrySpr = itemSprite(c.carrying.type);
+    }
+    // No trabalho, o colono encara o alvo.
+    let facing = c.facing;
+    if (task && task.stage === 'work' && !moving && task.tx !== c.x) facing = task.tx > c.x ? 1 : -1;
     const pose: PersonPose = {
-      facing: c.facing,
+      facing,
       walk: (c.t + ((c.x + c.y) & 1)) * Math.PI,
       moving,
       swing: 1.35 + Math.sin(T * 12 + c.id * 1.3) * 0.95,
-      working,
+      working: working && !act,
       fighting: c.fighting && !moving,
       lying: c.sleeping,
       t: T + c.id,
       held,
       flash: game.tick - c.flash < 6,
+      act,
+      carry: carrySpr,
+      carryBig: !!c.carrying && c.carrying.count > 10,
     };
 
     // sombra
@@ -700,7 +735,8 @@ export class Renderer {
     drawPerson(ctx, this.lookOf(c), pose);
     ctx.restore();
 
-    if (c.carrying) carried.push([c.carrying.type, feetX - 4, feetY - 25]);
+    // Carregando: os braços seguram o item; sem a animação (ex.: lutando), ele flutua acima da cabeça.
+    if (c.carrying && act !== 'carry') carried.push([c.carrying.type, feetX - 4, feetY - 25]);
     labels.push([c.name, feetX, feetY - 21]);
     if (c.hp < 100) hpBars.push([feetX, feetY - 21 + 1, c.hp / 100]);
     if (c.sleeping) zzz.push([feetX + 5, feetY - 10]);
