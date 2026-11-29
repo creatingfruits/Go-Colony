@@ -1,5 +1,8 @@
 import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H, SURFACE_W } from '../sim/world';
 import { SIDE_NAME } from '../sim/combat';
+import type { Stance } from '../sim/types';
+import { weaponOf } from '../sim/gear';
+import { TOWER_ID } from '../data/structs';
 import {
   CAT_NAME,
   CAT_ORDER,
@@ -50,7 +53,7 @@ interface MenuItem {
   icon?: string;
   /** Imagem do sprite (tem prioridade sobre o emoji). */
   sprite?: string;
-  hint?: string;
+  hint?: string | (() => string);
   run: () => void;
   active?: () => boolean;
   back?: boolean;
@@ -123,6 +126,14 @@ const PAGE_TITLE: Record<string, string> = {
   'b-defense': 'DEFESA',
   zones: 'ZONAS',
   military: 'MILITARES',
+};
+
+const STANCE_NAME: Record<Stance, string> = { hold: 'Segurar', defend: 'Defender', charge: 'Perseguir' };
+const STANCE_SHORT: Record<Stance, string> = { hold: 'luta só perto', defend: 'raio de 12', charge: 'ataca tudo' };
+const STANCE_HELP: Record<Stance, string> = {
+  hold: 'Segurar: em alerta, os soldados ficam no ponto e só lutam com quem chega perto (5 tiles).',
+  defend: 'Defender: em alerta, lutam contra invasores num raio de 12 tiles.',
+  charge: 'Perseguir: em alerta, atacam qualquer invasor do mapa.',
 };
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -306,12 +317,52 @@ export class Hud {
         items: [
           back('main'),
           {
-            label: () => (g.squad.drafted ? 'Dispensar' : 'Convocar'),
-            icon: '📯',
+            label: () => (g.squad.drafted ? 'Alerta ATIVO' : 'Alerta'),
+            icon: '🚨',
+            hint: () => (g.squad.drafted ? 'toque p/ dispensar' : 'soldados em posição'),
             run: () => g.setDrafted(!g.squad.drafted),
             active: () => g.squad.drafted,
           },
-          this.tool('Ponto', '🚩', { kind: 'rally' }, 'tocar no mapa'),
+          {
+            label: () => `Postura: ${STANCE_NAME[g.squad.stance]}`,
+            icon: '⚔️',
+            hint: () => STANCE_SHORT[g.squad.stance],
+            run: () => {
+              const order: Stance[] = ['hold', 'defend', 'charge'];
+              g.setStance(order[(order.indexOf(g.squad.stance) + 1) % 3]);
+              this.toast(STANCE_HELP[g.squad.stance]);
+            },
+          },
+          this.tool('Ponto', '🚩', { kind: 'rally' }, 'toque; de novo remove'),
+          {
+            label: 'Tirar ponto',
+            icon: '❎',
+            hint: () => (g.squad.rally ? 'remove o ponto' : 'nenhum ponto'),
+            run: () => {
+              g.setRally(null);
+              this.toast('Ponto de encontro removido');
+            },
+          },
+          this.tool('Ronda', '🧭', { kind: 'patrol' }, 'toque nos pontos'),
+          {
+            label: () => (g.squad.patrolOn ? 'Patrulha: ligada' : 'Patrulha: off'),
+            icon: '👣',
+            hint: 'soldados ociosos',
+            run: () => {
+              g.squad.patrolOn = !g.squad.patrolOn;
+              this.toast(g.squad.patrolOn ? 'Soldados ociosos vão patrulhar' : 'Patrulha desligada');
+            },
+            active: () => g.squad.patrolOn,
+          },
+          {
+            label: 'Limpar ronda',
+            icon: '🧹',
+            hint: () => `${g.squad.patrol.length} ponto(s)`,
+            run: () => {
+              g.squad.patrol = [];
+              this.toast('Ronda limpa: patrulha pelas torres, postos e portões');
+            },
+          },
           { label: 'Esquadrão', icon: '🛡️', run: () => this.openSquad() },
         ],
       },
@@ -343,7 +394,8 @@ export class Hud {
     for (const { el, item } of this.items) {
       const label = typeof item.label === 'function' ? item.label() : item.label;
       const icon = item.sprite ? `<img class="ic" src="${item.sprite}" alt="" />` : item.icon ? `<span class="ic">${item.icon}</span>` : '';
-      const html = `${icon}${label}${item.hint ? `<small>${item.hint}</small>` : ''}`;
+      const hint = typeof item.hint === 'function' ? item.hint() : item.hint;
+      const html = `${icon}${label}${hint ? `<small>${hint}</small>` : ''}`;
       if (el.innerHTML !== html) el.innerHTML = html;
       el.classList.toggle('active', !!item.active?.());
     }
@@ -450,6 +502,21 @@ export class Hud {
         break;
       case 'send':
         this.openChooseColonist(idx);
+        break;
+      case 'assignPost':
+        this.openAssignPost(idx);
+        break;
+      case 'freePost': {
+        const who = g.colonists.find((k) => k.post === idx);
+        if (who) g.assignPost(who.id, -1);
+        this.toast('Posto liberado');
+        break;
+      }
+      case 'clearPost':
+        if (sel.type === 'colonist') {
+          g.assignPost(sel.id, -1);
+          this.toast('Posto liberado');
+        }
         break;
       case 'openChest':
         this.openChest(idx);
@@ -874,19 +941,64 @@ export class Hud {
 
   private openSquad(): void {
     const g = this.game;
+    const rows = (): string =>
+      g.colonists
+        .map((c) => {
+          const wp = weaponOf(c);
+          const weapon = wp.type ? ITEMS[wp.type].name : 'sem arma';
+          const armor = c.equip.body ? ITEMS[c.equip.body.type].name : c.equip.shield ? ITEMS[c.equip.shield.type].name : 'sem armadura';
+          const post = c.post >= 0 ? `${g.world.structure[c.post] === TOWER_ID ? '🗼 Torre' : '🚩 Posto'} (${c.post % g.world.width}, ${Math.floor(c.post / g.world.width)})${c.autoPost ? ' · auto' : ''}` : '';
+          return `<div class="unit ${c.squad ? 'on' : ''}">
+            <div class="uh"><b>${ROLE_ICON[c.role]} ${c.name}</b><span>${c.squad ? '🛡️ soldado' : 'civil'}</span></div>
+            <small>${weapon} · ${armor}</small><small>${taskLabel(c)}${post ? ` · ${post}` : ''}</small>
+            ${bar(c.hp, '#e44')}
+            <div class="chips"><button class="chip ${c.squad ? 'on' : ''}" data-act="squad" data-id="${c.id}">${c.squad ? 'No esquadrão' : 'Recrutar'}</button>${c.post >= 0 ? `<button class="chip" data-act="free" data-id="${c.id}">Liberar posto</button>` : ''}</div>
+          </div>`;
+        })
+        .join('');
     this.openModal(
       () =>
-        `<h2>Esquadrão Alfa</h2><div class="units">${g.colonists
-          .map(
-            (c) => `<button class="unit ${c.squad ? 'on' : ''}" data-act="squad" data-id="${c.id}">
-              <b>${c.name}</b><small>${c.squad ? 'No esquadrão' : 'Toque para recrutar'}</small></button>`,
-          )
-          .join('')}</div>
-          <button class="big" data-act="draft">${g.squad.drafted ? 'Dispensar esquadrão' : 'Convocar esquadrão'}</button>
-          <p class="hint">Convocados vão até o ponto marcado (Militares → Ponto) e atacam invasores num raio maior. Forje armas, escudos e armaduras para eles.</p>`,
+        `<h2>Esquadrão</h2>
+        <div class="chips">
+          <span class="chip ${g.squad.drafted ? 'on' : ''}">${g.squad.drafted ? '🚨 Alerta ativo' : '😌 Sem alerta'}</span>
+          <span class="chip">🚩 ${g.squad.rally ? `Ponto (${g.squad.rally.x}, ${g.squad.rally.y})` : 'Sem ponto'}</span>
+          <span class="chip">🧭 ${g.squad.patrol.length ? `${g.squad.patrol.length} ponto(s) de ronda` : 'Ronda automática'}</span>
+        </div>
+        <button class="big ${g.squad.drafted ? 'danger' : ''}" data-act="draft">${g.squad.drafted ? 'Dispensar (voltam à rotina)' : '🚨 Ativar alerta'}</button>
+        <div class="sec">Postura em alerta</div>
+        <div class="chips">${(['hold', 'defend', 'charge'] as Stance[]).map((s) => `<button class="chip ${g.squad.stance === s ? 'on' : ''}" data-act="stance" data-s="${s}">${STANCE_NAME[s]}</button>`).join('')}</div>
+        <p class="hint">${STANCE_HELP[g.squad.stance]}</p>
+        <div class="sec">Soldados e postos</div>
+        <div class="units">${rows()}</div>
+        <p class="hint"><b>Como funciona:</b> sem alerta, soldados trabalham e, quando ociosos, patrulham (ligue/desligue em Militares → Patrulha). Com alerta (manual ou automático numa invasão) vão ao <b>ponto de encontro</b> ou ao <b>posto</b>: arqueiros sobem em torres livres, atiram de cima com alcance maior e o corpo a corpo não os alcança. Toque numa torre ou posto avançado para guarnecê-lo.</p>`,
       {
         squad: (d) => g.toggleSquadMember(Number(d.id)),
         draft: () => g.setDrafted(!g.squad.drafted),
+        stance: (d) => g.setStance(d.s as Stance),
+        free: (d) => g.assignPost(Number(d.id), -1),
+      },
+    );
+  }
+
+  /** Escolhe quem guarnece uma torre ou posto avançado. */
+  private openAssignPost(idx: number): void {
+    const g = this.game;
+    this.openModal(
+      () =>
+        `<h2>Guarnecer ${g.world.structure[idx] === TOWER_ID ? 'torre' : 'posto'}</h2>
+        <div class="units">${g.colonists
+          .map((c) => {
+            const wp = weaponOf(c);
+            return `<button class="unit ${c.post === idx ? 'on' : ''}" data-act="post" data-id="${c.id}"><b>${ROLE_ICON[c.role]} ${c.name}</b><small>${wp.type ? ITEMS[wp.type].name : 'sem arma'}${wp.range > 1 ? ' · à distância' : ''}</small></button>`;
+          })
+          .join('')}</div>
+        <p class="hint">Escolha um arqueiro para a torre (do alto o alcance cresce 3 tiles e o corpo a corpo não o alcança). O guarda fica no posto até você liberar; só desce para comer, dormir ou se ferido.</p>`,
+      {
+        post: (d) => {
+          g.assignPost(Number(d.id), idx);
+          this.closeModal();
+          this.toast('Posto atribuído');
+        },
       },
     );
   }

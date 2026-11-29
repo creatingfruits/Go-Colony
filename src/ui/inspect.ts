@@ -20,6 +20,7 @@ import { CHOP_WORK, MINE_WORK, skillLevel, taskLabel, type Colonist, type Game }
 import { carryBonus } from '../sim/gear';
 import { efficiency } from '../sim/needs';
 import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
+import { BALLISTA_ID, GATES, POST_ID, SPIKES_ID, TOWER_ID } from '../data/structs';
 import { Tile } from '../sim/world';
 
 export interface CardAction {
@@ -97,7 +98,7 @@ export function itemStats(type: ItemType, dur?: number): Array<[string, string]>
   return out;
 }
 
-function colonistCard(c: Colonist): Card {
+function colonistCard(game: Game, c: Colonist): Card {
   const eff = efficiency(c);
   const lines: Array<[string, string]> = [
     ['Função', `${ROLE_ICON[c.role]} ${ROLE_NAME[c.role]}${c.focus ? ` · foco: ${WORK_NAME[c.focus]}` : ''}`],
@@ -106,6 +107,7 @@ function colonistCard(c: Colonist): Card {
   ];
   if (c.cmds.length) lines.push(['Ordens na fila', String(c.cmds.length)]);
   if (c.carrying) lines.push(['Carregando', `${c.carrying.count}× ${ITEMS[c.carrying.type].name}`]);
+  if (c.post >= 0) lines.push(['Posto', `${game.world.structure[c.post] === TOWER_ID ? 'Torre' : 'Posto avançado'} (${c.post % game.world.width}, ${Math.floor(c.post / game.world.width)})${c.autoPost ? ' · só em alerta' : ''}`]);
   const bonus = carryBonus(c);
   const bagItem = c.equip.body && ITEMS[c.equip.body.type].bag;
   lines.push(['Carga', bonus > 0 ? `+${bonus} itens (bolsa)` : bagItem ? `bolsa exige Organização ${bagItem.level}` : 'uma pilha']);
@@ -135,6 +137,7 @@ function colonistCard(c: Colonist): Card {
       ...(c.task && c.task.kind !== 'sleep' ? [{ label: 'Cancelar tarefa', act: 'cancelTask' }] : []),
       { label: c.squad ? 'Sair do esquadrão' : 'Entrar no esquadrão', act: 'toggleSquad' },
       { label: c.bodyPref === 'bag' ? '🎒 Corpo: bolsa' : c.bodyPref === 'armor' ? '🛡️ Corpo: armadura' : '⚙️ Corpo: automático', act: 'bodyPref' },
+      ...(c.post >= 0 ? [{ label: '🔓 Liberar posto', act: 'clearPost' }] : []),
       { label: 'Focar câmera', act: 'focus' },
     ],
   };
@@ -202,6 +205,20 @@ function tileCard(game: Game, idx: number): Card {
       if (boc) actions.push({ label: '🔓 Liberar cama', act: 'releaseBed', danger: true });
       else if (game.colonists.length) actions.push({ label: '🛏️ Atribuir a…', act: 'assignBed' });
     }
+    if (struct === TOWER_ID || struct === POST_ID) {
+      const guard = game.colonists.find((k) => k.post === idx);
+      lines.push(['Guarnição', guard ? `${guard.name}${guard.inTower === idx ? ' (no alto)' : ''}` : 'vaga']);
+      if (struct === TOWER_ID) lines.push(['Efeito', 'Atirador ganha +3 de alcance e fica fora do corpo a corpo']);
+      else lines.push(['Efeito', 'Ponto de ronda e posto de guarda']);
+      actions.push({ label: '🛡️ Guarnecer com…', act: 'assignPost' });
+      if (guard) actions.push({ label: '🔓 Liberar posto', act: 'freePost' });
+    }
+    if (struct === BALLISTA_ID) {
+      lines.push(['Disparo', 'Automático, alcance 10, gasta flechas do estoque']);
+      lines.push(['Flechas no estoque', String(game.countItem('arrow'))]);
+    }
+    if (GATES[struct] === 1) lines.push(['Passagem', 'Colonos passam; invasores precisam quebrar']);
+    if (struct === SPIKES_ID) lines.push(['Efeito', 'Fere invasores que pisam (e se desgasta)']);
     if (game.isChest(idx)) {
       const list = game.chests.get(idx) ?? [];
       const owner = game.chestOwner(idx);
@@ -302,7 +319,7 @@ function tileCard(game: Game, idx: number): Card {
 export function describe(game: Game, sel: Selection): Card | null {
   if (sel.type === 'colonist') {
     const c = game.colonists.find((k) => k.id === sel.id);
-    return c ? colonistCard(c) : null;
+    return c ? colonistCard(game, c) : null;
   }
   if (sel.type === 'animal') {
     const a = game.animals.find((k) => k.id === sel.id);

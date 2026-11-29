@@ -55,6 +55,8 @@ export interface Overlay {
   rect: Rect | null;
   sel: Selection | null;
   showFps: boolean;
+  /** Ferramenta ativa (destaca a ronda ao editar). */
+  tool: string | null;
 }
 
 /** Ferramenta na mão enquanto trabalha: slot do equipamento e ícone padrão sem ferramenta. */
@@ -105,7 +107,7 @@ type Light = [number, number, number, number];
 
 export class Renderer {
   readonly effects = new Effects();
-  overlay: Overlay = { rect: null, sel: null, showFps: false };
+  overlay: Overlay = { rect: null, sel: null, showFps: false, tool: null };
   viewW = 0;
   viewH = 0;
   private ctx: CanvasRenderingContext2D;
@@ -429,6 +431,7 @@ export class Renderer {
     for (const [bx, by, f] of progress) this.bar(bx, by, TILE - 4, f, '#ffd23f');
     this.effects.drawWorld(ctx, camera.zoom);
 
+    this.drawPatrol(T, lw);
     // Seleção, caminho do colono selecionado, ponto do esquadrão e retângulo da ferramenta.
     this.drawSelection(T, lw);
     const rally = game.squad.rally;
@@ -706,7 +709,9 @@ export class Renderer {
     const handDef = task && task.stage === 'work' ? HAND_FOR[task.kind] : undefined;
     const working = !!handDef;
     const feetX = px + 8;
-    let feetY = py + 15;
+    const inTower = c.inTower >= 0;
+    // Guarnecendo a torre: aparece em cima da plataforma.
+    let feetY = inTower ? py + 5 : py + 15;
     if (moving) feetY -= Math.abs(Math.sin(t * Math.PI)) * 0.9;
 
     let held: { icon: string; color: string } | null = null;
@@ -754,10 +759,12 @@ export class Renderer {
     };
 
     // sombra
-    ctx.fillStyle = 'rgba(0,0,0,0.26)';
-    ctx.beginPath();
-    ctx.ellipse(feetX, py + 15.4, c.sleeping ? 8 : 5.4, 1.9, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (!inTower) {
+      ctx.fillStyle = 'rgba(0,0,0,0.26)';
+      ctx.beginPath();
+      ctx.ellipse(feetX, py + 15.4, c.sleeping ? 8 : 5.4, 1.9, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.save();
     ctx.translate(feetX, feetY);
     drawPerson(ctx, this.lookOf(c), pose);
@@ -942,6 +949,38 @@ export class Renderer {
     }
     if (this.overlay.sel?.type === 'enemy' && this.overlay.sel.id === e.id) this.ring(feetX, feetY, '#ff5a5a', T);
     if (e.cave && e.kind === 'golem') lights.push([feetX, feetY - 12, 3 * TILE, 0.5]);
+  }
+
+  /** Rota de ronda: linha tracejada com os pontos numerados. */
+  private drawPatrol(T: number, lw: number): void {
+    const { ctx, game } = this;
+    const pts = game.squad.patrol;
+    if (pts.length === 0) return;
+    const editing = this.overlay.tool === 'patrol';
+    ctx.globalAlpha = editing ? 0.95 : 0.4;
+    ctx.strokeStyle = '#4fd0ff';
+    ctx.lineWidth = 1.4 * lw;
+    ctx.setLineDash([4, 3]);
+    ctx.lineDashOffset = -T * 6;
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x * TILE + 8, p.y * TILE + 8) : ctx.lineTo(p.x * TILE + 8, p.y * TILE + 8)));
+    if (pts.length > 2) ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = 'bold 6px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    pts.forEach((p, i) => {
+      ctx.beginPath();
+      ctx.arc(p.x * TILE + 8, p.y * TILE + 8, 4.4, 0, Math.PI * 2);
+      ctx.fillStyle = '#1c3a4a';
+      ctx.fill();
+      ctx.strokeStyle = '#4fd0ff';
+      ctx.lineWidth = 1 * lw + 0.4;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(String(i + 1), p.x * TILE + 8, p.y * TILE + 10.2);
+    });
+    ctx.globalAlpha = 1;
   }
 
   private drawSelection(T: number, lw: number): void {

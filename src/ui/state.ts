@@ -6,7 +6,7 @@ import { isPlantingSeason, type Game, type Rect } from '../sim/game';
 export type { Selection };
 
 export type Tool =
-  | { kind: 'chop' | 'mine' | 'fish' | 'hunt' | 'cancel' | 'rally' }
+  | { kind: 'chop' | 'mine' | 'fish' | 'hunt' | 'cancel' | 'rally' | 'patrol' }
   | { kind: 'zone'; what: 'stock' | 'farm' | 'forest' | 'erase'; crop: number }
   | { kind: 'build'; struct: number };
 
@@ -39,7 +39,9 @@ export function toolLabel(t: Tool): string {
     case 'cancel':
       return 'Cancelar ordens e projetos';
     case 'rally':
-      return 'Marcar ponto do esquadrão';
+      return 'Ponto de encontro';
+    case 'patrol':
+      return 'Pontos da ronda';
     case 'build':
       return `Construir: ${buildable(t.struct).name}`;
     case 'zone':
@@ -75,7 +77,12 @@ export function applyTool(game: Game, tool: Tool, rect: Rect): string {
     }
     case 'rally':
       game.setRally(rect.x1, rect.y1);
-      return game.squad.drafted ? 'Esquadrão a caminho' : 'Ponto marcado. Convoque o esquadrão.';
+      if (!game.squad.rally) return 'Ponto de encontro removido';
+      return game.squad.drafted ? 'Esquadrão a caminho do ponto' : 'Ponto marcado. Ative o alerta para os soldados irem.';
+    case 'patrol': {
+      const added = game.togglePatrolPoint(rect.x1, rect.y1);
+      return added ? `Ponto ${game.squad.patrol.length} da ronda marcado` : 'Ponto da ronda removido (ou local inválido)';
+    }
     case 'build': {
       const r = game.placeBlueprint(tool.struct, rect);
       if (r.reason) return r.reason;

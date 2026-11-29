@@ -62,7 +62,7 @@ async function boot(): Promise<void> {
   );
 
   attachInput(canvas, camera, {
-    toolActive: () => ui.tool !== null && ui.tool.kind !== 'rally',
+    toolActive: () => ui.tool !== null && ui.tool.kind !== 'rally' && ui.tool.kind !== 'patrol',
     onDrag: (r) => {
       ui.drag = r;
     },
@@ -72,9 +72,9 @@ async function boot(): Promise<void> {
       renderer.effects.flashRect(r, FLASH[tool.kind === 'zone' ? `zone-${tool.what}` : tool.kind] ?? '#ffffff');
     },
     onTap: (tx, ty) => {
-      if (ui.tool?.kind === 'rally') {
+      if (ui.tool?.kind === 'rally' || ui.tool?.kind === 'patrol') {
         hud.toast(applyTool(game, ui.tool, { x0: tx, y0: ty, x1: tx, y1: ty }));
-        renderer.effects.ping(tx, ty, '#ff4fa8');
+        renderer.effects.ping(tx, ty, ui.tool.kind === 'rally' ? '#ff4fa8' : '#4fd0ff');
       } else hud.tap(tx, ty);
     },
   });
@@ -110,6 +110,7 @@ async function boot(): Promise<void> {
     }
     renderer.overlay.rect = ui.drag;
     renderer.overlay.sel = ui.sel;
+    renderer.overlay.tool = ui.tool?.kind ?? null;
     hud.update(now);
     renderer.draw(acc, dt);
     requestAnimationFrame(frame);
