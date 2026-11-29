@@ -26,6 +26,7 @@ import {
   type WorkType,
 } from '../data/defs';
 import { MINE_ENTRANCE, STAIRS, TABLE_ID, BLOCKS } from '../data/structs';
+import { findDiningSpot, mealContext, MEAL_BUFF_TICKS, type DiningSpot } from './dining';
 import { FOREST_CROP } from '../data/crops';
 import {
   DAY_TICKS,
@@ -243,6 +244,7 @@ export class Game {
     bed: [] as number[],
     decor: [] as number[],
     table: [] as number[],
+    chair: [] as number[],
     chest: [] as number[],
     scare: [] as number[],
     board: [] as number[],
@@ -1611,7 +1613,7 @@ export class Game {
     const w = this.world;
     const c = this.cache;
     c.chop.length = c.mine.length = c.fish.length = c.sow.length = c.harvest.length = 0;
-    c.stock.length = c.station.length = c.bed.length = c.decor.length = c.table.length = c.chest.length = c.defense.length = c.board.length = 0;
+    c.stock.length = c.station.length = c.bed.length = c.decor.length = c.table.length = c.chair.length = c.chest.length = c.defense.length = c.board.length = 0;
     const prevScare = c.scare;
     c.scare = [];
     const territory: Array<[number, number, number]> = [];
@@ -1665,6 +1667,7 @@ export class Game {
         if (def.comfort) c.bed.push(i);
         if (def.beauty) c.decor.push(i);
         if (s === TABLE_ID) c.table.push(i);
+        if (s === CHAIR_ID) c.chair.push(i);
         if (s === CHEST_ID) c.chest.push(i);
         if (s === SCARECROW_ID) c.scare.push(i);
         if (s === BOARD_ID) c.board.push(i);
@@ -2017,6 +2020,10 @@ export class Game {
 
   abortTask(c: Colonist): void {
     this.undoSupply(c);
+    if (c.task?.kind === 'eat' && c.task.phase === 1 && c.carrying) {
+      this.placeItem(c.carrying.type, c.carrying.count, c.x, c.y, c.carrying.dur);
+      c.carrying = null;
+    }
     if (c.task) this.releaseClaims(c.task);
     c.task = null;
     c.path = [];
@@ -2329,7 +2336,87 @@ export class Game {
       if (need === 'hunger' && c.hunger < 35 && !c.bubble && this.rng.int(100) < 3) this.say(c, '😫', 50);
       return false;
     }
+    // Refeições: prefere comer sentado à mesa, no próprio quarto ou perto de gente.
+    if (need === 'hunger' && (ITEMS[found.type].food ?? 0) >= 10) {
+      const spot = findDiningSpot(this, c, c.hunger < 20 ? 10 : 28);
+      if (spot && spot.tile !== this.world.index(c.x, c.y) && this.startMeal(c, found.i, found.type, spot)) return true;
+    }
     return this.startConsume(c, found.i, found.type);
+  }
+
+  /** Pega a comida e leva até o lugar escolhido para comer (duas fases: buscar, sentar e comer). */
+  private startMeal(c: Colonist, i: number, type: ItemType, spot: DiningSpot): boolean {
+    const w = this.world;
+    const it = this.itemAt(i, type);
+    if (!it) return false;
+    const path = findPath(w, c.x, c.y, it.x, it.y);
+    if (!path) {
+      this.markUnreachable('eat', i);
+      return false;
+    }
+    return this.begin(c, 'eat', { tx: it.x, ty: it.y, sx: it.x, sy: it.y }, path, TASK_WORK.eat, [`item:${i}`, `seat:${spot.tile}`], {
+      itemType: type,
+      dest: spot.tile,
+      phase: 0,
+    });
+  }
+
+  /** Chegou à comida: guarda uma porção e segue para o lugar de comer. */
+  private takeMeal(c: Colonist, task: Task, i: number): void {
+    const w = this.world;
+    const it = this.itemAt(i, task.itemType);
+    const dx = task.dest % w.width;
+    const dy = Math.floor(task.dest / w.width);
+    const path = it ? findPath(w, c.x, c.y, dx, dy) : null;
+    if (!it || !path) {
+      this.markUnreachable('seat', task.dest);
+      // Sem caminho até o lugar: come aqui mesmo.
+      task.dest = -1;
+      if (it) {
+        task.stage = 'work';
+        return;
+      }
+      return this.abortTask(c);
+    }
+    const got = this.gather(i, it.type, 1);
+    if (!got) return this.abortTask(c);
+    c.carrying = { type: it.type, count: got.count };
+    task.phase = 1;
+    task.tx = task.sx = dx;
+    task.ty = task.sy = dy;
+    c.path = path;
+    task.stage = 'move';
+  }
+
+  /** Come a porção que trouxe, no lugar escolhido. */
+  private finishMeal(c: Colonist): void {
+    const carry = c.carrying;
+    c.carrying = null;
+    if (!carry) return;
+    this.applyConsumable(c, carry.type);
+    this.mealMood(c);
+  }
+
+  private applyConsumable(c: Colonist, type: ItemType): void {
+    const d = ITEMS[type];
+    c.hunger = Math.min(100, c.hunger + (d.food ?? 0));
+    c.energy = Math.min(100, c.energy + (d.energy ?? 0));
+    c.hp = Math.min(100, c.hp + (d.heal ?? 0));
+    if (d.mana && c.magic) c.magic.mana = Math.min(c.magic.maxMana, c.magic.mana + d.mana);
+    if (d.mood) c.buffs.push({ label: d.name, mood: d.mood, until: this.tick + (d.moodTicks ?? 1500) });
+  }
+
+  /** Humor pelo jeito de comer: sentado à mesa, no quarto, acompanhado ou em pé e sozinho. */
+  private mealMood(c: Colonist): void {
+    const ctx = mealContext(this, c);
+    if (ctx.buff) {
+      c.buffs = c.buffs.filter((b) => !b.label.startsWith('Comeu '));
+      c.buffs.push({ ...ctx.buff, until: this.tick + MEAL_BUFF_TICKS });
+    }
+    if (ctx.social) {
+      c.social = Math.max(c.social, DAY_TICKS / 6);
+      c.lastChat = this.tick;
+    }
   }
 
   startConsume(c: Colonist, i: number, type?: ItemType): boolean {
@@ -2876,10 +2963,16 @@ export class Game {
       case 'equip':
         return this.doEquip(c, task, i);
       case 'eat': {
+        if (task.phase === 1) {
+          // Sentou (ou chegou ao lugar): come sem pressa.
+          task.work = task.total = 36;
+          break;
+        }
         const it = this.itemAt(i, task.itemType);
         if (!it) return this.abortTask(c);
         const d = ITEMS[it.type];
         if (!(d.food || d.energy || d.heal || d.mood)) return this.abortTask(c);
+        if (task.dest >= 0) return this.takeMeal(c, task, i);
         break;
       }
       case 'haul':
@@ -3151,7 +3244,8 @@ export class Game {
         completeCraft(this, c, task);
         break;
       case 'eat':
-        this.finishConsume(c, i, task.itemType);
+        if (task.phase === 1) this.finishMeal(c);
+        else this.finishConsume(c, i, task.itemType);
         break;
       case 'chat': {
         const p = this.colonists.find((k) => k.id === task.aux);
@@ -3175,14 +3269,8 @@ export class Game {
     const it = this.itemAt(i, type);
     if (!it) return;
     const d = ITEMS[it.type];
-    c.hunger = Math.min(100, c.hunger + (d.food ?? 0));
-    c.energy = Math.min(100, c.energy + (d.energy ?? 0));
-    c.hp = Math.min(100, c.hp + (d.heal ?? 0));
-    if (d.mana && c.magic) c.magic.mana = Math.min(c.magic.maxMana, c.magic.mana + d.mana);
-    if (d.mood) c.buffs.push({ label: d.name, mood: d.mood, until: this.tick + (d.moodTicks ?? 1500) });
-    if (d.cat === 'food' && this.cache.table.some((t) => manhattan(c.x, c.y, t % this.world.width, Math.floor(t / this.world.width)) <= 4)) {
-      c.buffs.push({ label: 'Comeu à mesa', mood: 4, until: this.tick + DAY_TICKS / 2 });
-    }
+    this.applyConsumable(c, it.type);
+    if (d.cat === 'food' && (d.food ?? 0) >= 10) this.mealMood(c);
     this.takeAt(i, it.type, 1);
   }
 

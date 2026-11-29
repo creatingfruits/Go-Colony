@@ -199,7 +199,7 @@ describe('trabalho e coordenação', () => {
     g.paintZone('farm', 1, { x0: cx - 3, y0: cy - 3, x1: cx, y1: cy - 2 });
     let planted = 0;
     let maxCarrot = 0;
-    run(g, 12000, () => {
+    run(g, 18000, () => {
       let p = 0;
       for (let i = 0; i < g.world.crop.length; i++) if (g.world.crop[i] > 0) p++;
       planted = Math.max(planted, p);
@@ -3192,5 +3192,80 @@ describe('criaturas invocadas ajudam na base', () => {
     expect(m.job).toBeUndefined();
     expect(m.carry).toBeUndefined();
     void owner;
+  });
+});
+
+describe('refeições', () => {
+  const dining = (withFurniture: boolean) => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    const { cx, cy } = center(g);
+    const w = g.world;
+    for (let dy = -8; dy <= 8; dy++) for (let dx = -12; dx <= 12; dx++) {
+      const i = w.index(cx + dx, cy + dy);
+      w.tiles[i] = Tile.Grass;
+      w.trees[i] = 0;
+      w.structure[i] = 0;
+      w.anchor[i] = 0;
+    }
+    if (withFurniture) {
+      w.structure[w.index(cx + 6, cy)] = S('table');
+      w.structure[w.index(cx + 5, cy)] = S('chair');
+      w.structure[w.index(cx + 7, cy)] = S('chair');
+    }
+    g.refreshCache();
+    for (const c of g.colonists) {
+      c.x = c.fx = cx - 6;
+      c.y = c.fy = cy + 4;
+      for (const wt of Object.keys(c.work)) c.work[wt as keyof typeof c.work] = 0;
+      c.energy = 100;
+      c.equipCheck = Infinity;
+    }
+    g.items.clear();
+    g.placeItem('stew', 6, cx - 7, cy + 4);
+    return { g, cx, cy };
+  };
+
+  it('com fome, o colono leva a comida e come sentado numa cadeira junto da mesa', () => {
+    const { g, cx, cy } = dining(true);
+    const c = g.colonists[0];
+    c.hunger = 30;
+    const seats = [g.world.index(cx + 5, cy), g.world.index(cx + 7, cy)];
+    let sat = false;
+    run(g, 400, () => {
+      if (c.task?.kind === 'eat' && c.task.phase === 1 && c.task.stage === 'work' && seats.includes(g.world.index(c.x, c.y))) sat = true;
+    }, 2);
+    expect(sat).toBe(true);
+    expect(c.hunger).toBeGreaterThan(70);
+    expect(c.buffs.some((b) => b.label === 'Comeu sentado à mesa')).toBe(true);
+  });
+
+  it('sem móveis, come onde a comida está; com mesa na colônia e sozinho, fica "em pé"', () => {
+    const { g } = dining(false);
+    for (const k of g.colonists.slice(1)) k.x = k.fx = 3;
+    const c = g.colonists[0];
+    c.hunger = 30;
+    run(g, 200);
+    expect(c.hunger).toBeGreaterThan(60);
+    expect(c.buffs.some((b) => b.label.startsWith('Comeu '))).toBe(false);
+    const f = dining(true);
+    for (const k of f.g.colonists.slice(1)) k.x = k.fx = 3;
+    const d = f.g.colonists[0];
+    d.hunger = 30;
+    run(f.g, 400);
+    expect(d.buffs.some((b) => b.label.startsWith('Comeu '))).toBe(true);
+  });
+
+  it('abortar no caminho devolve a comida ao chão', () => {
+    const { g } = dining(true);
+    const c = g.colonists[0];
+    c.hunger = 30;
+    run(g, 1);
+    let guard = 0;
+    while (!(c.task?.kind === 'eat' && c.task.phase === 1) && guard++ < 300) run(g, 1);
+    expect(c.carrying).not.toBeNull();
+    g.abortTask(c);
+    expect(c.carrying).toBeNull();
+    expect(g.countItem('stew')).toBe(6);
   });
 });
