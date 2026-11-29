@@ -65,6 +65,8 @@ export interface Gear {
 }
 
 export interface Blueprint {
+  /** Orientação (1 = girada). */
+  rot?: number;
   /** Id da estrutura; ids a partir de FLOOR_BASE são pisos. */
   kind: number;
   /** Trabalho de construção restante. */
@@ -298,6 +300,7 @@ export interface Snapshot {
     crop: Uint8Array;
     growth: Uint16Array;
     anchor?: Int32Array;
+    rot?: Uint8Array;
   };
   items: Item[];
   blueprints: Array<[number, Blueprint]>;

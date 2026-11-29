@@ -27,6 +27,7 @@ import {
   type Role,
   type WorkType,
 } from '../data/defs';
+import { canRotate, sizeRot } from '../data/structs';
 import type { Camera } from '../render/camera';
 import { commandOptions, issueCommand } from '../sim/commands';
 import { stackMax, isGear } from '../data/defs';
@@ -201,6 +202,7 @@ export class Hud {
       else this.camera.centerOn(STAIRS_X, STAIRS_Y, v.w, v.h);
     });
     $('banner-x').addEventListener('click', () => this.setTool(null));
+    $('banner-rot').addEventListener('click', () => this.rotateTool());
     $('alertbar').addEventListener('click', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')?.dataset.go;
       const g = this.game;
@@ -423,13 +425,30 @@ export class Hud {
     ui.drag = null;
     ui.commandFor = null;
     $('banner').classList.toggle('show', !!t);
-    if (t) {
-      const sz = t.kind === 'build' && t.struct < 100 ? buildable(t.struct).size : undefined;
-      $('banner-text').textContent =
-        sz && (sz[0] > 1 || sz[1] > 1)
-          ? `${toolLabel(t)} (${sz[0]}×${sz[1]}): toque no canto superior esquerdo`
-          : `${toolLabel(t)}: ${t.kind === 'rally' || t.kind === 'patrol' ? 'toque no mapa' : 'arraste sobre o mapa'}`;
+    this.refreshBanner();
+  }
+
+  /** Texto da faixa da ferramenta e botão de girar (só para peças não quadradas). */
+  private refreshBanner(): void {
+    const t = ui.tool;
+    const rotBtn = $('banner-rot');
+    rotBtn.style.display = 'none';
+    if (!t) return;
+    if (t.kind === 'build' && t.struct < 100 && canRotate(t.struct)) {
+      const [w, h] = sizeRot(t.struct, t.rot ?? 0);
+      $('banner-text').textContent = `${toolLabel(t)} (${w}×${h}): toque no canto superior esquerdo`;
+      rotBtn.style.display = '';
+      return;
     }
+    $('banner-text').textContent = `${toolLabel(t)}: ${t.kind === 'rally' || t.kind === 'patrol' ? 'toque no mapa' : 'arraste sobre o mapa'}`;
+  }
+
+  /** Gira a peça escolhida (beds, mesas e bancadas passam de 1×2 para 2×1 e vice-versa). */
+  rotateTool(): void {
+    const t = ui.tool;
+    if (t?.kind !== 'build' || !canRotate(t.struct)) return;
+    t.rot = t.rot ? 0 : 1;
+    this.refreshBanner();
   }
 
   /** Próximo toque no mapa escolhe o alvo da ordem para este colono. */

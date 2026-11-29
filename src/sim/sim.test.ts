@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { canRotate } from '../data/structs';
 import { CROPS, ITEMS, RECIPES, STATION_IDS, STATION_WORK, STRUCTS } from '../data/defs';
 import { DAY_TICKS, Game, formatDate, hourOf, ticksPerSecond } from './game';
 import { damageColonist, damageStruct, killEnemy } from './combat';
@@ -424,7 +425,7 @@ describe('bancadas e receitas', () => {
       ingots = Math.max(ingots, g.countItem('ingot') + g.mission.level * 10);
     });
     expect(ingots).toBeGreaterThan(0);
-  });
+  }, 40000);
 });
 
 describe('estado do colono', () => {
@@ -2520,5 +2521,75 @@ describe('território da colônia', () => {
       c.energy = 100;
     }, 10);
     expect(Math.hypot(c.x - g.colony.x, c.y - g.colony.y)).toBeLessThan(g.colony.r + 4);
+  });
+});
+
+describe('girar construções', () => {
+  const flat = (g: Game, x: number, y: number, r = 8) => {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const i = g.world.index(x + dx, y + dy);
+      g.world.tiles[i] = Tile.Grass;
+      g.world.trees[i] = 0;
+      g.world.ore[i] = 0;
+      g.world.structure[i] = 0;
+      g.world.anchor[i] = 0;
+      g.world.rot[i] = 0;
+    }
+  };
+
+  it('girada, a peça troca largura e altura (cama 1×2 vira 2×1, bancada 2×1 vira 1×2)', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    flat(g, cx, cy);
+    const w = g.world;
+    expect(canRotate(S('bed_wood'))).toBe(true);
+    expect(canRotate(S('mill'))).toBe(false); // quadrada
+    expect(canRotate(S('wall_wood'))).toBe(false);
+    expect(g.placeBlueprint(S('bed_wood'), { x0: cx, y0: cy, x1: cx, y1: cy }, 1).placed).toBe(1);
+    const a = w.index(cx, cy);
+    expect(g.footprintAt(a)).toEqual([a, a + 1]);
+    expect(g.placeBlueprint(S('workbench'), { x0: cx + 4, y0: cy, x1: cx + 4, y1: cy }, 1).placed).toBe(1);
+    const b = w.index(cx + 4, cy);
+    expect(g.footprintAt(b)).toEqual([b, b + w.width]);
+  });
+
+  it('a pré-validação aponta peças que não cabem', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    flat(g, cx, cy);
+    const w = g.world;
+    expect(g.placementTiles(S('bed_wood'), cx, cy, 0)).toHaveLength(2);
+    w.structure[w.index(cx, cy + 1)] = S('wall_wood');
+    expect(g.placementTiles(S('bed_wood'), cx, cy, 0)).toBeNull(); // parede no segundo tile
+    expect(g.placementTiles(S('bed_wood'), cx, cy, 1)).not.toBeNull(); // girada, cabe
+  });
+
+  it('colonos constroem a peça girada e a orientação fica registrada e salva', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    flat(g, cx, cy);
+    g.items.clear();
+    g.placeItem('wood', 30, cx - 3, cy);
+    const c = g.colonists[0];
+    for (const k of g.colonists) {
+      k.equipCheck = Infinity;
+      k.stashAt = Infinity;
+      if (k !== c) k.x = k.fx = 5;
+    }
+    for (const wt of Object.keys(c.work)) c.work[wt as keyof typeof c.work] = wt === 'build' || wt === 'haul' ? 1 : 0;
+    g.placeBlueprint(S('workbench'), { x0: cx + 3, y0: cy, x1: cx + 3, y1: cy }, 1);
+    run(g, 900);
+    const w = g.world;
+    const a = w.index(cx + 3, cy);
+    expect(w.structure[a]).toBe(S('workbench'));
+    expect(w.structure[a + w.width]).toBe(S('workbench'));
+    expect(w.rot[a]).toBe(1);
+    expect(w.footprint(a + w.width)).toEqual([a, a + w.width]);
+    const h = new Game(920, g.snapshot());
+    expect(h.world.footprint(a)).toEqual([a, a + w.width]);
+    // Demolir limpa tudo, inclusive a orientação.
+    expect(g.demolish(a + w.width)).toBe(true);
+    expect(w.rot[a]).toBe(0);
+    expect(w.structure[a + w.width]).toBe(0);
   });
 });

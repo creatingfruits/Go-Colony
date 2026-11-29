@@ -121,6 +121,7 @@ export function damageStruct(g: Game, idx: number, dmg: number): void {
     for (const t of w.footprint(idx)) {
       w.structure[t] = 0;
       w.anchor[t] = 0;
+      w.rot[t] = 0;
     }
     w.structure[idx] = 0;
     g.structHp.delete(idx);

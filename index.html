@@ -69,7 +69,7 @@
 
       #banner { position: fixed; top: calc(52px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; background: rgba(120, 30, 90, 0.94); border-radius: 8px; font-weight: bold; font-size: 13px; max-width: calc(100vw - 150px); z-index: 6; }
       #banner.show { display: flex; }
-      #banner button { width: 36px; height: 36px; padding: 0; }
+      #banner button { min-width: 36px; height: 36px; padding: 0 8px; }
 
       #card { position: fixed; left: calc(60px + env(safe-area-inset-left)); bottom: calc(112px + env(safe-area-inset-bottom)); display: none; width: min(320px, 46vw); max-height: calc(100vh - 150px); overflow: auto; padding: 10px 40px 10px 12px; background: var(--panel); border: 2px solid rgba(255, 255, 255, 0.12); border-radius: 10px; font-size: 13px; z-index: 10; }
       #card.show { display: block; }
@@ -157,7 +157,7 @@
     <div id="crew"></div>
     <div id="alertbar"></div>
     <div id="vignette"></div>
-    <div id="banner"><span id="banner-text"></span><button id="banner-x" aria-label="Cancelar ferramenta">✕</button></div>
+    <div id="banner"><span id="banner-text"></span><button id="banner-rot" aria-label="Girar a peça" style="display:none">↻ Girar</button><button id="banner-x" aria-label="Cancelar ferramenta">✕</button></div>
     <div id="crumb"></div>
     <nav id="menu"></nav>
     <div id="bl"><button id="btn-events" aria-label="Eventos">✉</button><button id="btn-home" aria-label="Ir para a colônia">🏠</button><button id="btn-depth" aria-label="Superfície/Subsolo" style="display:none">⬇️</button><button id="btn-game" aria-label="Menu do jogo">☰</button></div>

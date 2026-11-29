@@ -8,7 +8,7 @@ export type { Selection };
 export type Tool =
   | { kind: 'chop' | 'mine' | 'fish' | 'hunt' | 'cancel' | 'rally' | 'patrol' | 'demolish' }
   | { kind: 'zone'; what: 'stock' | 'farm' | 'forest' | 'erase'; crop: number }
-  | { kind: 'build'; struct: number };
+  | { kind: 'build'; struct: number; rot?: number };
 
 /** Estado de interface compartilhado entre input, HUD e renderer. */
 export const ui = {
@@ -90,7 +90,7 @@ export function applyTool(game: Game, tool: Tool, rect: Rect): string {
       return added ? `Ponto ${game.squad.patrol.length} da ronda marcado` : 'Ponto da ronda removido (ou local inválido)';
     }
     case 'build': {
-      const r = game.placeBlueprint(tool.struct, rect);
+      const r = game.placeBlueprint(tool.struct, rect, tool.rot ?? 0);
       if (r.reason) return r.reason;
       if (r.lacking) return r.placed ? `Faltam materiais (${r.placed} projeto(s) criado(s))` : 'Faltam materiais';
       return r.placed ? `${r.placed} projeto(s) criado(s)` : 'Local inválido';

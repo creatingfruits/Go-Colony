@@ -47,7 +47,7 @@ import { arriveCraft, completeCraft, tryCraft } from './craft';
 import { canUseBag, carryBonus, equipGear, findBetterGear, slotOf, toolPower, wear, weaponOf } from './gear';
 import { efficiency, moodFactors, walkSpeed } from './needs';
 import { findPath } from './pathfinding';
-import { BALLISTA_ID, CHAIR_ID, POST_ID, TOWER_ID, sizeOf } from '../data/structs';
+import { BALLISTA_ID, CHAIR_ID, POST_ID, TOWER_ID, sizeRot } from '../data/structs';
 import { designateHunt, populateWildlife, respawnWildlife, spawnHerd, updateAnimal } from './wildlife';
 import { BOARD_ID, GATES, SCARECROW_ID } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS, CHEST_STOCK_RADIUS, presetAccepts } from './storage';
@@ -631,6 +631,7 @@ export class Game {
     for (const t of w.footprint(i)) {
       w.structure[t] = 0;
       w.anchor[t] = 0;
+      w.rot[t] = 0;
     }
     w.structure[i] = 0;
     this.structHp.delete(i);
@@ -737,12 +738,39 @@ export class Game {
    * Cria projetos de construção (estruturas ou pisos). Os materiais não são gastos
    * na hora: colonos precisam levá-los até a obra. Só aceita com material livre.
    */
-  placeBlueprint(kind: number, rect: Rect): { placed: number; lacking: boolean; reason?: string } {
+  /**
+   * Tiles que a peça ocuparia com o canto superior esquerdo em (x, y) e a orientação `rot`,
+   * ou null se algum não servir (água, parede, obra, plantação...). Itens soltos não impedem.
+   */
+  placementTiles(kind: number, x: number, y: number, rot = 0): number[] | null {
+    const w = this.world;
+    const isFloor = kind >= FLOOR_BASE;
+    const [sw, sh] = sizeRot(kind, rot);
+    const tiles: number[] = [];
+    for (let dy = 0; dy < sh; dy++) {
+      for (let dx = 0; dx < sw; dx++) {
+        const tx = x + dx;
+        const ty = y + dy;
+        if (!w.inBounds(tx, ty) || w.inCave(tx) !== w.inCave(x)) return null;
+        const i = w.index(tx, ty);
+        if (this.bpCover.has(i)) return null;
+        if (isFloor) {
+          const t = w.tiles[i];
+          if (t === Tile.Water || t === Tile.Shallow || t === Tile.Stone || w.trees[i] || w.floor[i] === kind - FLOOR_BASE) return null;
+        } else if (!w.isWalkable(tx, ty) || w.tiles[i] === Tile.Shallow || w.structure[i] || w.crop[i] || w.zone[i] === 2) {
+          return null;
+        }
+        tiles.push(i);
+      }
+    }
+    return tiles;
+  }
+
+  placeBlueprint(kind: number, rect: Rect, rot = 0): { placed: number; lacking: boolean; reason?: string } {
     const r = this.normalize(rect);
     const w = this.world;
     const def = buildable(kind);
-    const isFloor = kind >= FLOOR_BASE;
-    const [sw, sh] = sizeOf(kind);
+    const [sw, sh] = sizeRot(kind, rot);
     const types = Object.keys(def.cost);
     let placed = 0;
     let lacking = false;
@@ -750,32 +778,8 @@ export class Game {
     // Móveis grandes: uma peça a cada (largura × altura) tiles do retângulo, ancorada no canto superior esquerdo.
     for (let y = r.y0; y <= r.y1 && !lacking; y += sh) {
       for (let x = r.x0; x <= r.x1; x += sw) {
-        const tiles: number[] = [];
-        let ok = true;
-        for (let dy = 0; dy < sh && ok; dy++) {
-          for (let dx = 0; dx < sw; dx++) {
-            const tx = x + dx;
-            const ty = y + dy;
-            if (!w.inBounds(tx, ty) || w.inCave(tx) !== w.inCave(x)) {
-              ok = false;
-              break;
-            }
-            const i = w.index(tx, ty);
-            if (this.bpCover.has(i)) {
-              ok = false;
-              break;
-            }
-            if (isFloor) {
-              const t = w.tiles[i];
-              if (t === Tile.Water || t === Tile.Shallow || t === Tile.Stone || w.trees[i] || w.floor[i] === kind - FLOOR_BASE) ok = false;
-            } else if (!w.isWalkable(tx, ty) || w.tiles[i] === Tile.Shallow || w.structure[i] || w.crop[i] || w.zone[i] === 2) {
-              // Itens soltos não impedem: o colono os tira da frente na hora de construir.
-              ok = false;
-            }
-            tiles.push(i);
-          }
-        }
-        if (!ok) continue;
+        const tiles = this.placementTiles(kind, x, y, rot);
+        if (!tiles) continue;
         const i = w.index(x, y);
         if (kind === MINE_ENTRANCE) {
           if (this.mineBuilt || [...this.blueprints.values()].some((b) => b.kind === MINE_ENTRANCE)) {
@@ -801,6 +805,7 @@ export class Game {
           need: { ...def.cost },
           have: {},
           incoming: {},
+          ...(rot ? { rot } : {}),
         });
         for (const t of tiles) this.bpCover.set(t, i);
         placed++;
@@ -820,7 +825,7 @@ export class Game {
   footprintAt(i: number): number[] {
     const bp = this.blueprints.get(i);
     if (bp) {
-      const [sw, sh] = sizeOf(bp.kind);
+      const [sw, sh] = sizeRot(bp.kind, bp.rot ?? 0);
       const w = this.world;
       const out: number[] = [];
       for (let dy = 0; dy < sh; dy++) for (let dx = 0; dx < sw; dx++) out.push(i + dy * w.width + dx);
@@ -1692,6 +1697,7 @@ export class Game {
   }
 
   private updateColonist(c: Colonist): void {
+    this.actor = c;
     const sleeping = c.task?.kind === 'sleep' && c.task.stage === 'work';
     c.sleeping = sleeping;
     c.hunger = Math.max(0, c.hunger - (sleeping ? 0.006 : 0.012));
@@ -1841,12 +1847,19 @@ export class Game {
     c.path = [];
   }
 
+  /** Colono que está sendo atualizado: "inalcançável" vale para ele, não para todos (outro pode estar do lado certo). */
+  private actor: Colonist | null = null;
+
+  private unreachableKey(kind: string, i: number): string {
+    return `${kind}:${i}:${this.actor?.id ?? ''}`;
+  }
+
   markUnreachable(kind: string, i: number): void {
-    this.unreachable.set(`${kind}:${i}`, this.tick + 600);
+    this.unreachable.set(this.unreachableKey(kind, i), this.tick + 600);
   }
 
   isUnreachable(kind: string, i: number): boolean {
-    const key = `${kind}:${i}`;
+    const key = this.unreachableKey(kind, i);
     const until = this.unreachable.get(key);
     if (until === undefined) return false;
     if (until <= this.tick) {
@@ -2932,6 +2945,7 @@ export class Game {
             for (const t of tiles) {
               w.structure[t] = bp.kind;
               w.anchor[t] = tiles.length > 1 ? i + 1 : 0;
+              w.rot[t] = tiles.length > 1 && bp.rot ? 1 : 0;
             }
             this.structHp.delete(i);
           }
@@ -3079,6 +3093,7 @@ export class Game {
         crop: w.crop.slice(),
         growth: w.growth.slice(),
         anchor: w.anchor.slice(),
+        rot: w.rot.slice(),
       },
       items: [...this.items.values()].map((it) => ({ ...it })),
       blueprints: [...this.blueprints].map(([i, b]) => [
@@ -3140,6 +3155,7 @@ export class Game {
     w.crop.set(s.world.crop);
     w.growth.set(s.world.growth);
     if (s.world.anchor) w.anchor.set(s.world.anchor);
+    if (s.world.rot) w.rot.set(s.world.rot);
     this.tick = s.tick;
     this.speed = s.speed;
     this.rng = new Random(s.rng);

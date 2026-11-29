@@ -38,6 +38,7 @@ import {
   type TaskKind,
 } from '../sim/game';
 import { carryBonus } from '../sim/gear';
+import { sizeRot } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS } from '../sim/storage';
 import { CENTER_X, CENTER_Y, SURFACE_H, SURFACE_W } from '../sim/world';
 import { Tile } from '../sim/world';
@@ -57,6 +58,8 @@ export interface Overlay {
   showFps: boolean;
   /** Ferramenta ativa (destaca a ronda ao editar). */
   tool: string | null;
+  /** Estrutura escolhida para construir (pré-visualização ao arrastar). */
+  build: { kind: number; rot: number } | null;
 }
 
 /** Ferramenta na mão enquanto trabalha: slot do equipamento e ícone padrão sem ferramenta. */
@@ -107,7 +110,7 @@ type Light = [number, number, number, number];
 
 export class Renderer {
   readonly effects = new Effects();
-  overlay: Overlay = { rect: null, sel: null, showFps: false, tool: null };
+  overlay: Overlay = { rect: null, sel: null, showFps: false, tool: null, build: null };
   viewW = 0;
   viewH = 0;
   private ctx: CanvasRenderingContext2D;
@@ -320,13 +323,14 @@ export class Renderer {
         const s = world.structure[i];
         const def = STRUCTS[s];
         const legacy = world.anchor[i] === 0;
-        const m = structMetrics(s, legacy);
+        const rot = legacy ? 0 : world.rot[i];
+        const m = structMetrics(s, legacy, rot);
         // sombra e sprite
         if (def.blocks) {
           ctx.fillStyle = 'rgba(0,0,0,0.18)';
           ctx.fillRect(wx + 1, wy + m.h * TILE - 1, m.w * TILE, 1.4);
         }
-        blit(ctx, structSprite(s, legacy), wx, wy - m.top);
+        blit(ctx, structSprite(s, legacy, rot), wx, wy - m.top);
         const hp = game.structHp.get(i);
         if (hp !== undefined && hp < def.hp * 0.7) blit(ctx, crackSprite(hp < def.hp * 0.35 ? 3 : 2), wx, wy);
         if (def.light) {
@@ -466,6 +470,7 @@ export class Renderer {
       ctx.fillRect(rally.x * TILE + 8, rally.y * TILE + 2, 5, 3);
     }
     const r = this.overlay.rect;
+    if (r && this.overlay.build) this.drawGhosts(r, lw);
     if (r) {
       const rx = Math.min(r.x0, r.x1);
       const ry = Math.min(r.y0, r.y1);
@@ -660,7 +665,7 @@ export class Renderer {
   }
 
   private drawBlueprint(
-    bp: { kind: number; work: number; total: number; need: Partial<Record<ItemType, number>>; have: Partial<Record<ItemType, number>> },
+    bp: { kind: number; rot?: number; work: number; total: number; need: Partial<Record<ItemType, number>>; have: Partial<Record<ItemType, number>> },
     x: number,
     y: number,
     T: number,
@@ -671,8 +676,8 @@ export class Renderer {
     const wx = x * TILE;
     const wy = y * TILE;
     const isFloor = bp.kind >= 100;
-    const spr = isFloor ? floorSprite(bp.kind - 100) : structSprite(bp.kind);
-    const m = isFloor ? { w: 1, h: 1, top: 0 } : structMetrics(bp.kind);
+    const spr = isFloor ? floorSprite(bp.kind - 100) : structSprite(bp.kind, false, bp.rot ?? 0);
+    const m = isFloor ? { w: 1, h: 1, top: 0 } : structMetrics(bp.kind, false, bp.rot ?? 0);
     const oy = -m.top;
     const bw = TILE * m.w;
     const bh = TILE * m.h;
@@ -974,6 +979,32 @@ export class Renderer {
     }
     if (this.overlay.sel?.type === 'enemy' && this.overlay.sel.id === e.id) this.ring(feetX, feetY, '#ff5a5a', T);
     if (e.cave && e.kind === 'golem') lights.push([feetX, feetY - 12, 3 * TILE, 0.5]);
+  }
+
+  /** Pré-visualização das peças que serão colocadas: verde se cabem, vermelho se não. */
+  private drawGhosts(r: Rect, lw: number): void {
+    const { ctx, game } = this;
+    const b = this.overlay.build!;
+    const rx = Math.min(r.x0, r.x1);
+    const ry = Math.min(r.y0, r.y1);
+    const rx1 = Math.max(r.x0, r.x1);
+    const ry1 = Math.max(r.y0, r.y1);
+    const isFloor = b.kind >= 100;
+    const [sw, sh] = isFloor ? [1, 1] : sizeRot(b.kind, b.rot);
+    const m = isFloor ? { w: 1, h: 1, top: 0 } : structMetrics(b.kind, false, b.rot);
+    let n = 0;
+    for (let y = ry; y <= ry1 && n < 80; y += sh) {
+      for (let x = rx; x <= rx1 && n < 80; x += sw) {
+        n++;
+        const ok = game.placementTiles(b.kind, x, y, b.rot) !== null;
+        ctx.globalAlpha = ok ? 0.6 : 0.35;
+        if (ok) blit(ctx, isFloor ? floorSprite(b.kind - 100) : structSprite(b.kind, false, b.rot), x * TILE, y * TILE - m.top);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = ok ? 'rgba(120,255,150,0.95)' : 'rgba(255,90,90,0.95)';
+        ctx.lineWidth = 1.6 * lw;
+        ctx.strokeRect(x * TILE + 0.5, y * TILE + 0.5, sw * TILE - 1, sh * TILE - 1);
+      }
+    }
   }
 
   /** Rota de ronda: linha tracejada com os pontos numerados. */

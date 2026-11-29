@@ -34,6 +34,8 @@ export class World {
   readonly growth: Uint16Array;
   /** Estruturas de vários tiles: guarda (índice do tile de referência + 1) em cada tile ocupado; 0 = estrutura de um tile. */
   readonly anchor: Int32Array;
+  /** Orientação (0 normal, 1 girada 90°) das estruturas de vários tiles, em cada tile ocupado. */
+  readonly rot: Uint8Array;
   /** Ligações entre tiles distantes (entrada da mina ↔ escadas do subsolo). */
   readonly portals = new Map<number, number>();
 
@@ -52,6 +54,7 @@ export class World {
     this.crop = new Uint8Array(width * height);
     this.growth = new Uint16Array(width * height);
     this.anchor = new Int32Array(width * height);
+    this.rot = new Uint8Array(width * height);
   }
 
   index(x: number, y: number): number {
@@ -74,7 +77,8 @@ export class World {
     if (!s) return [];
     const a = this.anchorOf(i);
     if (this.anchor[i] === 0) return [i];
-    const [w, h] = STRUCTS[s]?.size ?? [1, 1];
+    const [sw, sh] = STRUCTS[s]?.size ?? [1, 1];
+    const [w, h] = this.rot[a] ? [sh, sw] : [sw, sh];
     const out: number[] = [];
     for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) out.push(a + dy * this.width + dx);
     return out;

@@ -89,6 +89,7 @@ async function boot(): Promise<void> {
       game.speed = game.speed === 0 ? 1 : 0;
       e.preventDefault();
     } else if (e.key >= '1' && e.key <= '3') game.speed = Number(e.key);
+    else if (e.key === 'r' || e.key === 'R') hud.rotateTool();
   });
   window.addEventListener('resize', () => renderer.resize());
   window.addEventListener('orientationchange', () => renderer.resize());
@@ -119,6 +120,7 @@ async function boot(): Promise<void> {
     renderer.overlay.rect = ui.drag;
     renderer.overlay.sel = ui.sel;
     renderer.overlay.tool = ui.tool?.kind ?? null;
+    renderer.overlay.build = ui.tool?.kind === 'build' ? { kind: ui.tool.struct, rot: ui.tool.rot ?? 0 } : null;
     hud.update(now);
     renderer.draw(acc, dt);
     requestAnimationFrame(frame);

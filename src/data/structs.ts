@@ -161,6 +161,16 @@ const SIZES: Record<string, [number, number]> = {
 for (const s of Object.values(STRUCTS)) if (SIZES[s.key]) s.size = SIZES[s.key];
 /** Largura e altura (em tiles) de uma estrutura ou piso. */
 export const sizeOf = (kind: number): [number, number] => (kind >= FLOOR_BASE ? [1, 1] : STRUCTS[kind]?.size ?? [1, 1]);
+/** Tamanho com a orientação: girado (1), largura e altura trocam. */
+export const sizeRot = (kind: number, rot: number): [number, number] => {
+  const [w, h] = sizeOf(kind);
+  return rot ? [h, w] : [w, h];
+};
+/** Só peças não quadradas têm o que girar. */
+export const canRotate = (kind: number): boolean => {
+  const [w, h] = sizeOf(kind);
+  return w !== h;
+};
 export const CHAIR_ID = 24;
 
 export const STRUCT_LIST: Buildable[] = Object.values(STRUCTS).filter((s) => !s.hidden);

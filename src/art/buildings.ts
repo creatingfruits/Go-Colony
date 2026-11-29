@@ -1,5 +1,6 @@
 import { CROPS } from '../data/crops';
-import { FLOORS, STRUCTS } from '../data/structs';
+import { FLOORS, STRUCTS, sizeRot } from '../data/structs';
+import { PIECES, bigFountain, bigMill, longTable } from './large';
 import { OUT, cached, dot, ell, gloss, hash2, lgrad, lin, limb, poly, rbox, shade, type Ctx } from './kit';
 
 /** Estruturas têm 16 de largura e 20 de altura: 4 unidades de "teto" acima do tile. */
@@ -649,46 +650,50 @@ const bedTall = (kind: 'hay' | 'wood' | 'comfy'): Draw => (ctx, c1, c2) => {
   gloss(ctx, 3, 3.6, 3, 0.8, 0.5);
 };
 const TALL: Record<string, Draw> = { bed_hay: bedTall('hay'), bed_wood: bedTall('wood'), bed_comfy: bedTall('comfy') };
-/** Estruturas de 2x2 reaproveitam o desenho ampliado; as de 2x1 são duas peças coladas (a segunda espelhada). */
-const SCALED = new Set(['mill', 'fountain']);
+/** Construções de 2×2 têm arte própria (32×32). */
+const BIG: Record<string, Draw> = { mill: bigMill, fountain: bigFountain };
 
 export interface StructMetrics {
-  /** Tiles de largura e altura. */
+  /** Tiles de largura e altura (já considerando a orientação). */
   w: number;
   h: number;
   /** Altura extra desenhada acima do tile de cima. */
   top: number;
 }
 
-/** Medidas de uma estrutura. `legacy` = salvo antigo, de um tile só. */
-export function structMetrics(kind: number, legacy = false): StructMetrics {
+/** Medidas de uma estrutura. `legacy` = salvo antigo, de um tile só; `rot` = girada 90°. */
+export function structMetrics(kind: number, legacy = false, rot = 0): StructMetrics {
   const def = STRUCTS[kind];
-  const [w, h] = legacy ? [1, 1] : def.size ?? [1, 1];
-  return { w, h, top: !legacy && SCALED.has(def.key) ? STRUCT_TOP * 2 : STRUCT_TOP };
+  const [w, h] = legacy ? [1, 1] : sizeRot(kind, rot);
+  return { w, h, top: !legacy && BIG[def.key] ? STRUCT_TOP * 2 : STRUCT_TOP };
 }
 
 /** Estrutura em cache (16w × 16h + topo; o primeiro tile fica logo abaixo do topo). */
-export function structSprite(kind: number, legacy = false): HTMLCanvasElement {
+export function structSprite(kind: number, legacy = false, rot = 0): HTMLCanvasElement {
   const def = STRUCTS[kind];
-  const m = structMetrics(kind, legacy);
-  return cached(`struct:${kind}:${legacy ? 1 : 0}`, 16 * m.w, 16 * m.h + m.top, (ctx) => {
+  const m = structMetrics(kind, legacy, rot);
+  const r = legacy ? 0 : rot;
+  return cached(`struct:${kind}:${legacy ? 1 : 0}:${r}`, 16 * m.w, 16 * m.h + m.top, (ctx) => {
     ctx.translate(0, m.top);
     const draw = DRAW[def.key] ?? DRAW[def.emblem ?? ''] ?? DRAW.workbench;
     if (m.w === 1 && m.h === 1) {
       draw(ctx, def.c1, def.c2);
+    } else if (BIG[def.key]) {
+      BIG[def.key](ctx, def.c1, def.c2);
+    } else if (def.key === 'table') {
+      longTable(ctx, def.c1, def.c2, r === 1);
     } else if (TALL[def.key]) {
+      if (r === 1) {
+        // Cama deitada: a cabeceira fica à esquerda.
+        ctx.translate(0, 16);
+        ctx.rotate(-Math.PI / 2);
+      }
       TALL[def.key](ctx, def.c1, def.c2);
-    } else if (SCALED.has(def.key)) {
-      ctx.scale(m.w, m.h);
-      draw(ctx, def.c1, def.c2);
     } else {
-      // Peças lado a lado, a da direita espelhada.
-      draw(ctx, def.c1, def.c2);
-      ctx.save();
-      ctx.translate(16 * m.w, 0);
-      ctx.scale(-1, 1);
-      draw(ctx, def.c1, def.c2);
-      ctx.restore();
+      const [a, b] = PIECES[def.key] ?? [draw, draw];
+      a(ctx, def.c1, def.c2);
+      ctx.translate(r === 1 ? 0 : 16, r === 1 ? 16 : 0);
+      b(ctx, def.c1, def.c2);
     }
   });
 }

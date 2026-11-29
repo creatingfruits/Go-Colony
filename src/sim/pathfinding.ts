@@ -18,6 +18,13 @@ export interface PathOptions {
   cost?: (x: number, y: number) => number;
 }
 
+let bufSize = 0;
+let gBuf = new Float32Array(0);
+let parentBuf = new Int32Array(0);
+let seenBuf = new Uint32Array(0);
+let closedBuf = new Uint32Array(0);
+let gen = 0;
+
 function astar(
   world: World,
   sx: number,
@@ -35,10 +42,22 @@ function astar(
   const goal = ty * w + tx;
   if (start === goal) return [];
 
+  // Buffers reaproveitados entre chamadas: "carimbos" de geração evitam limpar 46 mil posições a cada A*.
   const size = w * world.height;
-  const g = new Float32Array(size).fill(Infinity);
-  const parent = new Int32Array(size).fill(-1);
-  const closed = new Uint8Array(size);
+  if (bufSize < size) {
+    bufSize = size;
+    gBuf = new Float32Array(size);
+    parentBuf = new Int32Array(size);
+    seenBuf = new Uint32Array(size);
+    closedBuf = new Uint32Array(size);
+    gen = 0;
+  }
+  const stamp = ++gen;
+  const g = gBuf;
+  const parent = parentBuf;
+  const seen = seenBuf;
+  const closed = closedBuf;
+  const gOf = (i: number): number => (seen[i] === stamp ? g[i] : Infinity);
   const heap: Array<[number, number]> = []; // [f, index]
 
   const push = (f: number, idx: number) => {
@@ -73,13 +92,14 @@ function astar(
   const h = (idx: number) => Math.abs((idx % w) - tx) + Math.abs(Math.floor(idx / w) - ty);
 
   g[start] = 0;
+  seen[start] = stamp;
   push(h(start), start);
   let expanded = 0;
 
   while (heap.length > 0 && expanded < maxNodes) {
     const cur = pop();
-    if (closed[cur]) continue;
-    closed[cur] = 1;
+    if (closed[cur] === stamp) continue;
+    closed[cur] = stamp;
     expanded++;
     if (cur === goal) {
       const path: number[] = [];
@@ -93,10 +113,11 @@ function astar(
       const ny = cy + dy;
       if (!passable(nx, ny)) continue;
       const ni = ny * w + nx;
-      if (closed[ni]) continue;
+      if (closed[ni] === stamp) continue;
       const ng = g[cur] + (cost ? cost(nx, ny) : 1);
-      if (ng < g[ni]) {
+      if (ng < gOf(ni)) {
         g[ni] = ng;
+        seen[ni] = stamp;
         parent[ni] = cur;
         push(ng + h(ni), ni);
       }
