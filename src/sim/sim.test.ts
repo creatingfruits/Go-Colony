@@ -125,7 +125,7 @@ describe('colônia', () => {
 
   it('formata a data como mês/ano', () => {
     expect(formatDate(0)).toBe('01/920');
-    expect(formatDate(2400 * 3 * 12)).toBe('01/921');
+    expect(formatDate(DAY_TICKS * 3 * 12)).toBe('01/921');
   });
 
   it('empilha itens até 20, espalha o resto e equipamentos não empilham', () => {
@@ -162,8 +162,8 @@ describe('colônia', () => {
 
   it('simula dois dias inteiros sem quebrar (com ataques)', () => {
     const g = new Game(920);
-    run(g, DAY_TICKS * 6);
-    expect(g.tick).toBe(DAY_TICKS * 6);
+    run(g, 14400);
+    expect(g.tick).toBe(14400);
     for (const c of g.colonists) expect(g.world.isWalkable(c.x, c.y)).toBe(true);
   });
 });
@@ -472,7 +472,7 @@ describe('estado do colono', () => {
     const g = new Game(920);
     for (const c of g.colonists) c.energy = 100;
     // Atravessa uma noite inteira: ninguém dorme por vontade própria.
-    run(g, DAY_TICKS * 0.9, () => {
+    run(g, 2160, () => {
       for (const c of g.colonists) expect(c.sleeping).toBe(false);
     });
     const c = g.colonists[1];
@@ -1554,12 +1554,12 @@ describe('vida selvagem, clima e eventos', () => {
   it('o clima muda com o tempo e só neva no inverno', () => {
     const g = new Game(920);
     const seen = new Set<string>();
-    for (let t = 0; t < 12 * 3 * 2400 * 2; t += 800) {
+    for (let t = 0; t < 12 * 3 * DAY_TICKS * 2; t += 800) {
       g.tick = t;
       g.weatherUntil = 0;
       (g as unknown as { rollWeather(): void }).rollWeather();
       seen.add(g.weather);
-      if (g.weather === 'snow') expect(Math.floor(t / (3 * 2400)) % 12).toBeGreaterThanOrEqual(9);
+      if (g.weather === 'snow') expect(Math.floor(t / (3 * DAY_TICKS)) % 12).toBeGreaterThanOrEqual(9);
     }
     expect(seen.has('rain')).toBe(true);
     expect(seen.has('clear')).toBe(true);
@@ -2014,7 +2014,7 @@ describe('atrair novos colonos', () => {
   it('ofertas sem resposta vencem', () => {
     const g = new Game(920);
     g.makeOffer('wanderer');
-    g.tick = 2400 * 3 - (g.tick % 20);
+    g.tick = DAY_TICKS * 3 - (g.tick % 20);
     g.tick -= g.tick % 20;
     (g as unknown as { updateVisitors(): void }).updateVisitors();
     expect(g.offers).toHaveLength(0);
@@ -2043,7 +2043,7 @@ describe('atrair novos colonos', () => {
     expect(g.foodCount()).toBe(2);
     expect(g.canRecruit()).toMatch(/Aguarde/);
     expect(g.offers).toHaveLength(0);
-    g.tick += 2400 / 4 + 20;
+    g.tick += DAY_TICKS / 4 + 20;
     g.tick -= g.tick % 20;
     (g as unknown as { updateVisitors(): void }).updateVisitors();
     expect(g.offers).toHaveLength(1);
@@ -2064,7 +2064,7 @@ describe('atrair novos colonos', () => {
     board(g);
     let seen = 0;
     for (let day = 1; day <= 12; day++) {
-      g.tick = day * 2400 + 1200;
+      g.tick = day * DAY_TICKS + DAY_TICKS / 2;
       g.tick -= g.tick % 20;
       const before = g.colonists.length + g.offers.length;
       (g as unknown as { updateVisitors(): void }).updateVisitors();

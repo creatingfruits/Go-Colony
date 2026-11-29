@@ -105,6 +105,8 @@ const TASK_WORK: Record<string, number> = { chop: CHOP_WORK, mine: MINE_WORK, fi
 
 /** Segundos de aviso antes de uma invasão (em ticks). */
 const RAID_WARNING_TICKS = 3600;
+/** Unidade do intervalo entre invasões (mantém o ritmo em tempo real, independente do tamanho do dia). */
+const RAID_BASE = 2400;
 /** Multiplicador do intervalo entre invasões. */
 const RAID_GAP: Record<GameOptions['raids'], number> = { off: 1, rare: 1.7, normal: 1, often: 0.6 };
 
@@ -207,7 +209,7 @@ export class Game {
   tick = 0;
   /** 0 = pausado, 1..3 = velocidade. */
   speed = 1;
-  nextRaid = DAY_TICKS * 9;
+  nextRaid = RAID_BASE * 9;
   raid: RaidAlert | null = null;
   autoDrafted = false;
   options: GameOptions = { ...DEFAULT_OPTIONS };
@@ -1201,7 +1203,7 @@ export class Game {
     if (this.tick >= this.nextRaid) {
       const side = this.raid?.side ?? (this.rng.int(4) as 0 | 1 | 2 | 3);
       const n = spawnRaid(this, side, this.raid?.size ?? raidSize(this));
-      this.nextRaid = this.tick + Math.round((DAY_TICKS * 6 + this.rng.int(DAY_TICKS * 3)) * RAID_GAP[this.options.raids]);
+      this.nextRaid = this.tick + Math.round((RAID_BASE * 6 + this.rng.int(RAID_BASE * 3)) * RAID_GAP[this.options.raids]);
       if (n > 0) {
         this.raid = { phase: 'active', side, size: n, at: this.tick };
         this.alert('raid', `INVASÃO pelo ${SIDE_NAME[side]}! ${n} inimigos.`);

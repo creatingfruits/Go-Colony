@@ -17,7 +17,7 @@ Adicione `?debug=1` à URL para ver FPS e usar `window.__colony`; `?seed=123` mu
 
 ## O que o jogo tem
 
-- **Dia de 4 minutos** (a 1x), com noite iluminada por tochas, fogueiras e forjas, e estações do ano.
+- **Dia de 8 minutos** (a 1x), com noite iluminada por tochas, fogueiras e forjas, e estações do ano.
 - **Colonos de verdade**: fome, energia, humor e vida mudam o desempenho (cansados e famintos trabalham e andam mais devagar). Só dormem quando a energia zera e só acordam cheios; **café** recupera energia sem dormir.
 - **Funções fixas e prioridades** por colono (10 funções, 9 tipos de trabalho com prioridade 1–3 ou desligado, e foco temporário).
 - **Comandos diretos**: mande um colono específico guardar um item, levar materiais a uma obra, cortar/minerar/pescar/colher, construir, trabalhar numa bancada, equipar, usar um item, dormir ou ir até um ponto (substituindo ou entrando numa fila).

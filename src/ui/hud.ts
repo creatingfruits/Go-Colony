@@ -726,7 +726,7 @@ export class Hud {
         `<h2>Escolha a cultura</h2><div class="grid3">${Object.entries(CROPS)
           .filter(([k]) => Number(k) !== 11)
           .map(([k, c]) => {
-            const days = Math.round((c.grow / 2400) * 10) / 10;
+            const days = Math.round((c.grow / DAY_TICKS) * 10) / 10;
             return `<button class="big" data-act="crop" data-crop="${k}">${c.name}<small>${days} dia(s) · rende ${c.yield}× ${ITEMS[c.item].name.toLowerCase()}</small></button>`;
           })
           .join('')}</div><p class="hint">Só se planta na primavera e no verão. No inverno nada cresce.</p>`,
