@@ -6,7 +6,7 @@ import type { Game } from './game';
 import { efficiency } from './needs';
 import { findPath } from './pathfinding';
 import type { Colonist, Enemy, EnemyKind } from './types';
-import { Tile } from './world';
+import { SURFACE_H, SURFACE_W, Tile } from './world';
 
 export interface EnemyType {
   name: string;
@@ -23,7 +23,14 @@ export const ENEMY_TYPES: Record<EnemyKind, EnemyType> = {
   raider: { name: 'Saqueador', hp: 25, dmg: [4, 6], cd: 10, range: 1, move: 5, color: '#b03030' },
   archer: { name: 'Arqueiro', hp: 18, dmg: [3, 5], cd: 14, range: 6, move: 5, color: '#5a7a2a' },
   brute: { name: 'Bruto', hp: 55, dmg: [8, 11], cd: 14, range: 1, move: 7, color: '#6a3a8a' },
+  // Criaturas do subsolo
+  spider: { name: 'Aranha das cavernas', hp: 20, dmg: [3, 5], cd: 8, range: 1, move: 3, color: '#3a2a4a' },
+  bat: { name: 'Morcego', hp: 10, dmg: [2, 3], cd: 6, range: 1, move: 2, color: '#4a3a5a' },
+  goblin: { name: 'Goblin', hp: 32, dmg: [5, 8], cd: 10, range: 1, move: 5, color: '#4a7a3a' },
+  golem: { name: 'Golem de pedra', hp: 120, dmg: [12, 16], cd: 16, range: 1, move: 9, color: '#8a8f98' },
 };
+
+const CAVE_KINDS: ReadonlyArray<EnemyKind> = ['spider', 'bat', 'goblin', 'golem'];
 
 export function spawnEnemy(g: Game, x: number, y: number, kind: EnemyKind = 'raider'): Enemy {
   const t = ENEMY_TYPES[kind];
@@ -43,6 +50,8 @@ export function spawnEnemy(g: Game, x: number, y: number, kind: EnemyKind = 'rai
     repath: 0,
     flash: -999,
     stuck: 0,
+    cave: CAVE_KINDS.includes(kind) && g.world.inCave(x),
+    home: g.world.index(x, y),
   };
   g.enemies.push(e);
   return e;
@@ -57,9 +66,9 @@ export function spawnRaid(g: Game): void {
   let spawned = 0;
   const counts: Record<string, number> = {};
   for (let tries = 0; tries < 300 && spawned < n; tries++) {
-    const p = g.rng.int(w.width - 8) + 4;
-    const x = side === 0 ? 1 : side === 1 ? w.width - 2 : p;
-    const y = side === 2 ? 1 : side === 3 ? w.height - 2 : p;
+    const p = g.rng.int(SURFACE_W - 8) + 4;
+    const x = side === 0 ? 1 : side === 1 ? SURFACE_W - 2 : p;
+    const y = side === 2 ? 1 : side === 3 ? SURFACE_H - 2 : p;
     if (!w.isWalkable(x, y) || g.enemies.some((e) => e.x === x && e.y === y)) continue;
     const roll = g.rng.next();
     const kind: EnemyKind = roll < 0.15 && days > 6 ? 'brute' : roll < 0.4 && days > 3 ? 'archer' : 'raider';
@@ -116,13 +125,27 @@ export function killEnemy(g: Game, e: Enemy): void {
   g.emit({ k: 'death', x: e.x + 0.5, y: e.y, foe: true });
   g.enemies = g.enemies.filter((k) => k !== e);
   g.stats.kills++;
-  // Espólios: outra forma de obter couro, ferro e armas.
+  // Espólios: outra forma de obter couro, ferro, armas, seda e gemas.
   const roll = g.rng.next();
-  if (roll < 0.55) g.placeItem('hide', 1 + g.rng.int(2), e.x, e.y);
-  if (roll > 0.8) g.placeItem('ingot', 1, e.x, e.y);
-  if (g.rng.next() < 0.18) g.placeItem(e.kind === 'archer' ? 'bow' : e.kind === 'brute' ? 'club' : 'knife', 1, e.x, e.y, Math.floor((ITEMS.club.dur ?? 80) * 0.5));
-  if (e.kind === 'archer' && g.rng.next() < 0.5) g.placeItem('arrow', 3 + g.rng.int(5), e.x, e.y);
-  if (g.enemies.length === 0) g.log('O ataque foi repelido!', 'good');
+  if (e.kind === 'spider') {
+    if (roll < 0.8) g.placeItem('silk', 1 + g.rng.int(3), e.x, e.y);
+  } else if (e.kind === 'bat') {
+    if (roll < 0.4) g.placeItem('hide', 1, e.x, e.y);
+  } else if (e.kind === 'goblin') {
+    if (roll < 0.35) g.placeItem('gem', 1, e.x, e.y);
+    if (roll > 0.55) g.placeItem('ingot', 1 + g.rng.int(2), e.x, e.y);
+    if (g.rng.next() < 0.2) g.placeItem('knife', 1, e.x, e.y, 120);
+  } else if (e.kind === 'golem') {
+    g.placeItem('gem', 2 + g.rng.int(3), e.x, e.y);
+    g.placeItem('ingot', 3, e.x, e.y);
+    g.placeItem('stone', 8, e.x, e.y);
+  } else {
+    if (roll < 0.55) g.placeItem('hide', 1 + g.rng.int(2), e.x, e.y);
+    if (roll > 0.8) g.placeItem('ingot', 1, e.x, e.y);
+    if (g.rng.next() < 0.18) g.placeItem(e.kind === 'archer' ? 'bow' : e.kind === 'brute' ? 'club' : 'knife', 1, e.x, e.y, Math.floor((ITEMS.club.dur ?? 80) * 0.5));
+    if (e.kind === 'archer' && g.rng.next() < 0.5) g.placeItem('arrow', 3 + g.rng.int(5), e.x, e.y);
+  }
+  if (!e.cave && !g.enemies.some((k) => !k.cave)) g.log('O ataque foi repelido!', 'good');
 }
 
 /** Colono ataca (corpo a corpo ou à distância) ou se aproxima do invasor. */
@@ -163,6 +186,10 @@ export function updateEnemy(g: Game, e: Enemy): void {
   if (e.cd > 0) e.cd--;
   if (e.t < 1) {
     e.t = Math.min(1, e.t + 1 / T.move);
+    return;
+  }
+  if (e.cave) {
+    updateMonster(g, e, T);
     return;
   }
   let target: Colonist | null = null;
@@ -237,5 +264,70 @@ export function updateEnemy(g: Game, e: Enemy): void {
     } else {
       e.path = [];
     }
+  }
+}
+
+/**
+ * Criaturas do subsolo: ficam perto de casa e só atacam quem se aproxima (alcance de
+ * "faro" maior para morcegos). Morcegos voam de forma errática.
+ */
+function updateMonster(g: Game, e: Enemy, T: EnemyType): void {
+  const w = g.world;
+  const aggro = e.kind === 'bat' ? 12 : e.kind === 'golem' ? 7 : 9;
+  let target: Colonist | null = null;
+  let bestD = aggro + 1;
+  for (const c of g.colonists) {
+    if (!w.inCave(c.x)) continue;
+    const d = manhattan(e.x, e.y, c.x, c.y);
+    if (d < bestD) {
+      bestD = d;
+      target = c;
+    }
+  }
+  const cavePassable = (x: number, y: number) => w.inCave(x) && w.isWalkable(x, y);
+  const step = (nx: number, ny: number): boolean => {
+    if (!cavePassable(nx, ny) || g.enemies.some((k) => k !== e && k.x === nx && k.y === ny)) return false;
+    if (nx !== e.x) e.facing = nx > e.x ? 1 : -1;
+    e.fx = e.x;
+    e.fy = e.y;
+    e.x = nx;
+    e.y = ny;
+    e.t = 0;
+    return true;
+  };
+  const roll = () => T.dmg[0] + g.rng.int(T.dmg[1] - T.dmg[0] + 1);
+
+  if (!target) {
+    // Sem ninguém por perto: passeia perto de casa.
+    if (g.tick % 18 === e.id % 18) {
+      const [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]][g.rng.int(4)];
+      const hx = e.home % w.width;
+      const hy = Math.floor(e.home / w.width);
+      if (manhattan(e.x + dx, e.y + dy, hx, hy) <= 8) step(e.x + dx, e.y + dy);
+    }
+    return;
+  }
+  if (target.x !== e.x) e.facing = target.x > e.x ? 1 : -1;
+  if (bestD === 1) {
+    if (e.cd <= 0) {
+      damageColonist(g, target, roll());
+      e.cd = T.cd;
+    }
+    return;
+  }
+  if (e.kind === 'bat' && g.rng.next() < 0.35) {
+    const [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]][g.rng.int(4)];
+    step(e.x + dx, e.y + dy);
+    return;
+  }
+  e.repath--;
+  if (e.path.length === 0 || e.repath <= 0) {
+    e.path = findPath(w, e.x, e.y, target.x, target.y, 2500, { passable: cavePassable }) ?? [];
+    e.repath = 10;
+  }
+  if (e.path.length > 1) {
+    const next = e.path[0];
+    if (step(next % w.width, Math.floor(next / w.width))) e.path.shift();
+    else e.path = [];
   }
 }

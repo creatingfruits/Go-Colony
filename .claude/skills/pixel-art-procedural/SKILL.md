@@ -24,3 +24,6 @@ description: Criação de pixel art em código para o Go Colony (tiles, colonos,
 
 ## Arte final
 - Os arquivos em `src/art/` são substituíveis por PNGs: manter a mesma interface (`getSprite(id)`).
+
+## Atualização: arte vetorial (v2)
+A arte agora é vetorial suave (paths, contornos, gradientes) em `src/art/`: `kit.ts` (helpers), `icons.ts` (itens/ferramentas), `buildings.ts`, `nature.ts` (árvores), `people.ts` (colonos/inimigos animados por frame), `terrain.ts` (terreno em chunks). Sprites estáticos são cacheados em SS=4; personagens são desenhados por frame com membros/ferramentas animados. O renderer usa `imageSmoothingEnabled = true`.

@@ -8,7 +8,7 @@ export interface CropDef {
   yield: number;
   /** Cor da planta madura. */
   color: string;
-  shape: 'root' | 'stalk' | 'bush' | 'round' | 'puff' | 'flower';
+  shape: 'root' | 'stalk' | 'bush' | 'round' | 'puff' | 'flower' | 'sapling';
 }
 
 export const CROPS: Record<number, CropDef> = {
@@ -22,5 +22,9 @@ export const CROPS: Record<number, CropDef> = {
   8: { item: 'cotton', name: 'Algodão', grow: 7200, yield: 3, color: '#f4f1e6', shape: 'puff' },
   9: { item: 'flax', name: 'Linho', grow: 4200, yield: 3, color: '#6a8ee8', shape: 'flower' },
   10: { item: 'herb', name: 'Erva medicinal', grow: 3000, yield: 2, color: '#7ad88a', shape: 'flower' },
+  /** Muda de árvore: vira árvore (marcada para cortar) ao crescer. */
+  11: { item: 'wood', name: 'Árvores', grow: 6000, yield: 0, color: '#2f7d3a', shape: 'sapling' },
 };
-export const CROP_IDS = Object.keys(CROPS).map(Number);
+/** Id usado pela zona de floresta. */
+export const FOREST_CROP = 11;
+export const CROP_IDS = Object.keys(CROPS).map(Number).filter((k) => k !== FOREST_CROP);

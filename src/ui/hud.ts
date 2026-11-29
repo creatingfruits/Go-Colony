@@ -1,3 +1,5 @@
+import { TILE } from '../art/sprites';
+import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_W } from '../sim/world';
 import {
   CAT_NAME,
   CAT_ORDER,
@@ -75,6 +77,9 @@ const BUILD_ICON: Record<string, string> = {
   statue: '🗿',
   flowerpot: '🪴',
   rug: '🟪',
+  crystal_statue: '💎',
+  lantern: '🏮',
+  mine_entrance: '⛏️',
   campfire: '🔥',
   workbench: '🛠️',
   sawmill: '🪚',
@@ -135,6 +140,12 @@ export class Hud {
     );
     $('btn-events').addEventListener('click', () => this.openEvents());
     $('btn-game').addEventListener('click', () => this.openGameMenu());
+    $('btn-depth').addEventListener('click', () => {
+      const underground = this.camera.x >= SURFACE_W * TILE - 1;
+      const v = this.view();
+      if (underground) this.camera.centerOn(CENTER_X, CENTER_Y, v.w, v.h);
+      else this.camera.centerOn(STAIRS_X, STAIRS_Y, v.w, v.h);
+    });
     $('banner-x').addEventListener('click', () => this.setTool(null));
     $('card-x').addEventListener('click', () => (ui.sel = null));
     $('card-actions').addEventListener('click', (e) => {
@@ -202,18 +213,21 @@ export class Hud {
           sub('Móveis', '🛏️', 'b-furniture'),
           sub('Decoração', '🪴', 'b-deco'),
           sub('Bancadas', '🛠️', 'b-station'),
+          sub('Mina', '⛏️', 'b-mine'),
         ],
       },
       'b-wall': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'wall')] },
       'b-floor': { parent: 'build', items: [back('build'), ...this.buildItems(() => true, true)] },
       'b-furniture': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'furniture')] },
       'b-deco': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'deco')] },
+      'b-mine': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'mine' && !b.hidden)] },
       'b-station': { parent: 'build', items: [back('build'), ...this.buildItems((b) => b.cat === 'station')] },
       zones: {
         parent: 'main',
         items: [
           back('main'),
           this.tool('Estoque', '📦', { kind: 'zone', what: 'stock', crop: 0 }),
+          this.tool('Floresta', '🌲', { kind: 'zone', what: 'forest', crop: 11 }, 'replantar árvores'),
           {
             label: 'Fazenda',
             icon: '🌾',
@@ -360,6 +374,13 @@ export class Hud {
       case 'send':
         this.openChooseColonist(idx);
         break;
+      case 'releaseBed':
+        g.assignBed(idx, null);
+        this.toast('Cama liberada');
+        break;
+      case 'assignBed':
+        this.openAssignBed(idx);
+        break;
       case 'command':
         if (sel.type === 'colonist') this.startCommandMode(sel.id);
         break;
@@ -413,10 +434,28 @@ export class Hud {
     }
   }
 
+  private openAssignBed(bed: number): void {
+    const g = this.game;
+    this.openModal(
+      () =>
+        `<h2>Dar a cama a…</h2><div class="grid3">${g.colonists
+          .map((c) => `<button class="big" data-act="own" data-id="${c.id}">${c.name}</button>`)
+          .join('')}</div>`,
+      {
+        own: (d) => {
+          g.assignBed(bed, Number(d.id));
+          this.closeModal();
+          this.toast('Cama atribuída');
+        },
+      },
+    );
+  }
+
   private openCropPicker(): void {
     this.openModal(
       () =>
         `<h2>Escolha a cultura</h2><div class="grid3">${Object.entries(CROPS)
+          .filter(([k]) => Number(k) !== 11)
           .map(([k, c]) => {
             const days = Math.round((c.grow / 2400) * 10) / 10;
             return `<button class="big" data-act="crop" data-crop="${k}">${c.name}<small>${days} dia(s) · rende ${c.yield}× ${ITEMS[c.item].name.toLowerCase()}</small></button>`;
@@ -732,7 +771,7 @@ export class Hud {
     this.openModal(
       () => `<h2>Como jogar</h2><ol class="help">
         <li><b>Arraste</b> o mapa com um dedo; use <b>pinça</b> para zoom. Com uma ferramenta ativa, use <b>dois dedos</b> para mover a câmera.</li>
-        <li><b>Zonas → Estoque</b> guarda recursos; <b>Zonas → Fazenda</b> planta (10 culturas, só na primavera/verão).</li>
+        <li><b>Zonas → Estoque</b> guarda recursos; <b>Zonas → Fazenda</b> planta (10 culturas, só na primavera/verão); <b>Floresta</b> replanta árvores.</li><li><b>Construir → Mina</b> abre o subsolo: cavernas, minérios, cristais e monstros. Use o botão ⬇️/⬆️ para alternar a visão.</li>
         <li><b>Pedidos</b>: cortar, minerar e pescar. Pedras com pontos laranja dão ferro; pretos, carvão.</li>
         <li><b>Construir</b>: paredes, pisos, móveis, decoração e <b>bancadas</b>. Colonos levam os materiais até a obra.</li>
         <li><b>Toque numa bancada → Produção</b> para pedir itens: ferramentas, armas, armaduras, roupas, comidas, café, cerveja…</li>
@@ -765,6 +804,9 @@ export class Hud {
 
     const last = g.events[g.events.length - 1];
     const unread = last && last.kind !== 'info' && g.tick - last.tick < 40;
+    const depth = $('btn-depth');
+    depth.style.display = this.game.mineBuilt ? '' : 'none';
+    depth.textContent = this.camera.x >= SURFACE_W * TILE - 1 ? '⬆️' : '⬇️';
     $('btn-events').classList.toggle('alert', !!unread);
 
     if (g.gameOver && !this.overShown) {

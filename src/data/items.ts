@@ -129,6 +129,8 @@ export const ITEMS: Record<ItemType, ItemDef> = {
   ore: raw('Minério de ferro', 3, 'ore'),
   coal: raw('Carvão', 3, 'coal'),
   hide: raw('Couro cru', 4, 'hide'),
+  gem: raw('Gema', 30, 'gem'),
+  silk: raw('Seda de aranha', 6, 'silk'),
   fish: food('Peixe', 3, 'fish', 20),
   // Colheitas
   carrot: food('Cenoura', 2, 'carrot', 22),

@@ -1,4 +1,4 @@
-import type { World } from './world';
+import { SURFACE_W, type World } from './world';
 
 const DIRS: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
@@ -18,7 +18,7 @@ export interface PathOptions {
   cost?: (x: number, y: number) => number;
 }
 
-export function findPath(
+function astar(
   world: World,
   sx: number,
   sy: number,
@@ -103,4 +103,32 @@ export function findPath(
     }
   }
   return null;
+}
+
+/**
+ * Menor caminho em grade. Entre superfície e subsolo o trajeto passa pelo portal
+ * (entrada da mina ↔ escada): planeja-se até ele e depois do outro lado.
+ */
+export function findPath(
+  world: World,
+  sx: number,
+  sy: number,
+  tx: number,
+  ty: number,
+  maxNodes = 6000,
+  opts: PathOptions = {},
+): number[] | null {
+  if (world.portals.size > 0 && sx >= SURFACE_W !== tx >= SURFACE_W) {
+    const w = world.width;
+    for (const [a, b] of world.portals) {
+      if (a % w >= SURFACE_W !== sx >= SURFACE_W) continue;
+      const first = astar(world, sx, sy, a % w, Math.floor(a / w), maxNodes, opts);
+      if (!first) continue;
+      const second = astar(world, b % w, Math.floor(b / w), tx, ty, maxNodes, opts);
+      if (!second) continue;
+      return [...first, b, ...second];
+    }
+    return null;
+  }
+  return astar(world, sx, sy, tx, ty, maxNodes, opts);
 }

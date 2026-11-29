@@ -41,6 +41,8 @@ export function moodFactors(g: Game, c: Colonist): Array<[string, number]> {
   else if (c.hunger < 55) out.push(['Com fome', -10]);
   if (c.energy < 25) out.push(['Cansaço', -15]);
   if (c.hp < 50) out.push(['Dor', -8]);
+  if (c.bed >= 0) out.push(g.roomOwner[c.bed] === c.id ? ['Quarto próprio', 6] : ['Cama própria', 3]);
+  else out.push(['Sem cama própria', -3]);
   if (c.groundSleep > 0) out.push(['Dormiu no chão', -10]);
   if (c.bedBonus > 0) out.push(['Dormiu bem', 8]);
   if (c.social > 0) out.push(['Conversou com alguém', 8]);

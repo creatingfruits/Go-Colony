@@ -13,6 +13,7 @@ import {
 } from '../data/defs';
 import { ALL_SLOTS, SLOT_NAME, armorReduction } from '../sim/gear';
 import type { Selection } from '../render/renderer';
+import { ENEMY_TYPES } from '../sim/combat';
 import { commandOptions } from '../sim/commands';
 import { CHOP_WORK, MINE_WORK, skillLevel, taskLabel, type Colonist, type Game } from '../sim/game';
 import { efficiency } from '../sim/needs';
@@ -174,6 +175,11 @@ function tileCard(game: Game, idx: number): Card {
     if (def.comfort) {
       lines.push(['Conforto', `×${def.comfort} de descanso`]);
       lines.push(['Ocupada por', owner(`bed:${idx}`) ?? 'ninguém']);
+      const bo = game.bedOwner.get(idx);
+      const boc = bo !== undefined ? game.colonists.find((k) => k.id === bo) : undefined;
+      lines.push(['Dono', boc ? boc.name : 'livre']);
+      if (boc) actions.push({ label: '🔓 Liberar cama', act: 'releaseBed', danger: true });
+      else if (game.colonists.length) actions.push({ label: '🛏️ Atribuir a…', act: 'assignBed' });
     }
     if (def.station) {
       lines.push(['Trabalho', WORK_NAME[STATION_WORK[struct]]]);
@@ -271,7 +277,7 @@ export function describe(game: Game, sel: Selection): Card | null {
     const e = game.enemies.find((k) => k.id === sel.id);
     if (!e) return null;
     return {
-      title: { raider: 'Saqueador', archer: 'Arqueiro', brute: 'Bruto' }[e.kind],
+      title: ENEMY_TYPES[e.kind].name,
       icon: '👹',
       lines: [['Posição', `${e.x}, ${e.y}`]],
       bars: [{ label: 'Vida', value: (e.hp / e.maxHp) * 100, color: '#e44' }],

@@ -1,5 +1,5 @@
 import { PAL } from '../art/palette';
-import { TILE, treeSprite } from '../art/sprites';
+import { TILE, blit, treeSprites, TREE_BASE_X, TREE_BASE_Y } from '../art/sprites';
 import type { FxEvent, Rect } from '../sim/game';
 
 interface Particle {
@@ -26,6 +26,7 @@ interface TreeFall {
   y: number;
   dir: number;
   t: number;
+  variant: number;
 }
 interface Ring {
   x: number;
@@ -107,7 +108,7 @@ export class Effects {
           break;
         case 'break':
           if (e.mat === 'wood') {
-            this.falls.push({ x, y, dir: e.dir, t: 0 });
+            this.falls.push({ x, y, dir: e.dir, t: 0, variant: e.variant ?? 1 });
             this.spawn(x, y - 10, 14, [PAL.pineLight, PAL.pine, PAL.pineDark], { speed: 55, up: 55, life: 1.0 });
             this.spawn(x, y, 8, [PAL.woodLight, PAL.wood], { speed: 40, up: 40 });
           } else {
@@ -194,15 +195,16 @@ export class Effects {
       ctx.strokeRect(x, y, (Math.abs(r.x1 - r.x0) + 1) * TILE, (Math.abs(r.y1 - r.y0) + 1) * TILE);
     }
     ctx.globalAlpha = 1;
-    const tree = treeSprite();
     for (const f of this.falls) {
       const k = Math.min(1, f.t / 0.7);
       const angle = f.dir * (Math.PI / 2) * k * k;
+      const tree = treeSprites(f.variant);
       ctx.save();
       ctx.globalAlpha = f.t < 0.9 ? 1 : Math.max(0, 1 - (f.t - 0.9) / 0.5);
-      ctx.translate(f.x, f.y - 2);
+      ctx.translate(f.x, f.y - 1.5);
       ctx.rotate(angle);
-      ctx.drawImage(tree, -8, -22);
+      blit(ctx, tree.trunk, -TREE_BASE_X, -TREE_BASE_Y);
+      blit(ctx, tree.canopy, -TREE_BASE_X, -TREE_BASE_Y);
       ctx.restore();
     }
     ctx.globalAlpha = 1;

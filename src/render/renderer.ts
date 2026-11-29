@@ -1,18 +1,24 @@
 import { PAL } from '../art/palette';
 import {
-  colonistSprite,
-  cropSprite,
+  STRUCT_TOP,
+  TILE,
+  TREE_BASE_X,
+  TREE_BASE_Y,
+  Terrain,
+  blit,
+  colonistLook,
   crackSprite,
-  enemySprite,
+  cropSprite,
+  drawEnemy,
+  drawPerson,
   floorSprite,
-  flashSprite,
-  handSprite,
+  hash2,
   itemSprite,
   structSprite,
-  Terrain,
-  TILE,
-  treeSprite,
-  type Look,
+  treeSprites,
+  type EnemyArt,
+  type PersonLook,
+  type PersonPose,
 } from '../art/sprites';
 import { CROPS, ITEMS, STRUCTS, type ItemType } from '../data/defs';
 import { ENEMY_TYPES } from '../sim/combat';
@@ -23,10 +29,12 @@ import {
   hourOf,
   seasonOf,
   type Colonist,
+  type Enemy,
   type Game,
   type Rect,
   type TaskKind,
 } from '../sim/game';
+import { SURFACE_W, Tile } from '../sim/world';
 import type { Camera } from './camera';
 import { Effects } from './effects';
 
@@ -50,10 +58,9 @@ const HAND_FOR: Partial<Record<TaskKind, { slot: 'axe' | 'pickaxe' | 'hammer' | 
   craft: { slot: null, icon: 'hammer' },
 };
 
-const hash = (x: number, y: number): number => {
-  let h = (x * 374761393 + y * 668265263) | 0;
-  h = (h ^ (h >>> 13)) * 1274126177;
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+const HEAD_HAT: Record<string, { kind: 'leathercap' | 'wool'; color: string }> = {
+  leather_cap: { kind: 'leathercap', color: '#8a5a2c' },
+  wool_hat: { kind: 'wool', color: '#c04a4a' },
 };
 
 /** Escuridão e tom quente conforme a hora do dia. */
@@ -69,6 +76,8 @@ function lighting(hour: number): { dark: number; warm: number } {
   }
   return { dark: 0, warm: 0 };
 }
+
+type Light = [number, number, number, number];
 
 export class Renderer {
   readonly effects = new Effects();
@@ -103,13 +112,27 @@ export class Renderer {
     this.camera.clamp(this.viewW, this.viewH);
   }
 
+  /** Aparência: armadura, elmo, escudo e roupa aparecem no corpo. */
+  private lookOf(c: Colonist): PersonLook {
+    const eq = c.equip;
+    const look = colonistLook(c.id, c.role, {
+      armor: eq.body ? ITEMS[eq.body.type].color : undefined,
+      helmet: eq.head && !HEAD_HAT[eq.head.type] ? ITEMS[eq.head.type].color : undefined,
+      shield: eq.shield ? ITEMS[eq.shield.type].color : undefined,
+      clothes: eq.clothes && eq.clothes.type !== 'tunic' ? ITEMS[eq.clothes.type].color : null,
+      clothesBare: !eq.clothes,
+    });
+    if (eq.head && HEAD_HAT[eq.head.type]) look.hat = HEAD_HAT[eq.head.type];
+    return look;
+  }
+
   /** alpha: fração do tick atual (0..1); dt: segundos reais desde o último frame. */
   draw(alpha: number, dt: number): void {
     const { ctx, camera, game, dpr } = this;
     const world = game.world;
     const T = performance.now() / 1000;
 
-    for (const i of game.changed) this.terrain.redrawArea(i % world.width, Math.floor(i / world.width));
+    for (const i of game.changed) this.terrain.markDirty(i % world.width, Math.floor(i / world.width));
     game.changed.length = 0;
     this.effects.consume(game.fx);
     game.fx.length = 0;
@@ -121,30 +144,42 @@ export class Renderer {
     const sy = (wy: number) => (wy - camera.y) * scale;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#1c1a1f';
+    ctx.fillStyle = '#14121a';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     ctx.setTransform(scale, 0, 0, scale, -camera.x * scale, -camera.y * scale);
-    ctx.drawImage(this.terrain.canvas, 0, 0);
 
     const x0 = Math.max(0, Math.floor(camera.x / TILE) - 1);
-    const y0 = Math.max(0, Math.floor(camera.y / TILE) - 1);
+    const y0 = Math.max(0, Math.floor(camera.y / TILE) - 2);
     const x1 = Math.min(world.width - 1, Math.ceil((camera.x + this.viewW / camera.zoom) / TILE));
-    const y1 = Math.min(world.height - 1, Math.ceil((camera.y + this.viewH / camera.zoom) / TILE) + 1);
+    const y1 = Math.min(world.height - 1, Math.ceil((camera.y + this.viewH / camera.zoom) / TILE) + 2);
+    this.terrain.draw(ctx, x0, y0, x1, y1);
     const lw = 1 / camera.zoom;
 
     // Árvores/pedras sendo trabalhadas agora.
     const active = new Set<number>();
+    const byId = new Map<number, Colonist>();
     for (const c of game.colonists) {
+      byId.set(c.id, c);
       const t = c.task;
       if (t && t.stage === 'work' && (t.kind === 'chop' || t.kind === 'mine')) active.add(world.index(t.tx, t.ty));
     }
-    const lights: Array<[number, number, number, number]> = []; // x, y (px), raio (px), força
+    // Quarto destacado: do colono selecionado ou do dono da cama selecionada.
+    let roomOwner = -1;
+    const sel = this.overlay.sel;
+    if (sel?.type === 'colonist') roomOwner = sel.id;
+    else if (sel?.type === 'tile') roomOwner = game.bedOwner.get(sel.idx) ?? -1;
+    const roomColor = roomOwner >= 0 && byId.get(roomOwner) ? this.lookOf(byId.get(roomOwner)!).shirt : '#ffffff';
+
+    const lights: Light[] = [];
     const counts: Array<[string, number, number]> = [];
     const notes: Array<[string, number, number]> = [];
     const progress: Array<[number, number, number]> = [];
 
-    // Camada 1: terreno vivo, zonas, plantações, estruturas, itens, marcações.
+    // Camada 1: água viva, pisos, zonas, plantações, estruturas, itens, marcações.
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const i = world.index(x, y);
@@ -152,69 +187,78 @@ export class Renderer {
         const wx = x * TILE;
         const wy = y * TILE;
 
-        if (tile === 3) {
-          const h = hash(x, y);
-          const a = Math.sin(T * 2 + h * 6.28);
-          if (a > 0.55) {
-            ctx.fillStyle = `rgba(255,255,255,${(a - 0.55) * 1.3})`;
-            ctx.fillRect(wx + 2 + Math.floor(h * 10), wy + 3 + Math.floor(hash(y, x) * 10), 2, 1);
+        if (tile === Tile.Water || tile === Tile.Shallow) this.waves(x, y, T, tile === Tile.Water);
+        else if (tile === Tile.Stone && world.ore[i]) {
+          const o = world.ore[i];
+          const a = Math.sin(T * 3 + hash2(x, y) * 6.28);
+          if (a > 0.6) {
+            ctx.fillStyle = o === 3 ? `rgba(200,240,255,${(a - 0.6) * 2.2})` : o === 2 ? `rgba(200,200,230,${(a - 0.6) * 1.6})` : `rgba(255,230,160,${(a - 0.6) * 2.2})`;
+            ctx.beginPath();
+            ctx.arc(wx + 3 + hash2(x, y, 5) * 10, wy + 3 + hash2(x, y, 6) * 8, 0.7, 0, Math.PI * 2);
+            ctx.fill();
           }
-        } else if (tile === 2 && world.ore[i]) {
-          const a = Math.sin(T * 3 + hash(x, y) * 6.28);
-          if (a > 0.7) {
-            ctx.fillStyle = world.ore[i] === 2 ? `rgba(200,200,220,${(a - 0.7) * 2})` : `rgba(255,230,160,${(a - 0.7) * 3})`;
-            ctx.fillRect(wx + 3 + Math.floor(hash(x, y) * 9), wy + 3 + Math.floor(hash(y, x) * 9), 1, 1);
-          }
+          if (o === 3) lights.push([wx + 8, wy + 8, 3.4 * TILE, 0.75]);
         }
 
         const fl = world.floor[i];
-        if (fl) ctx.drawImage(floorSprite(fl), wx, wy);
+        if (fl) blit(ctx, floorSprite(fl), wx, wy);
+
+        if (roomOwner >= 0 && game.roomOwner[i] === roomOwner) {
+          ctx.globalAlpha = 0.2;
+          ctx.fillStyle = roomColor;
+          ctx.fillRect(wx, wy, TILE, TILE);
+          ctx.globalAlpha = 1;
+        }
 
         const z = world.zone[i];
-        if (z) {
-          ctx.fillStyle = z === 1 ? 'rgba(255,150,60,0.2)' : 'rgba(70,40,20,0.35)';
-          ctx.fillRect(wx, wy, TILE, TILE);
-          if (z === 2) {
-            ctx.fillStyle = 'rgba(40,20,10,0.35)';
-            for (let ry = 3; ry < TILE; ry += 5) ctx.fillRect(wx, wy + ry, TILE, 1);
-            const cr = world.crop[i];
-            if (cr > 0) {
-              const frac = world.growth[i] / CROPS[cr].grow;
-              ctx.drawImage(cropSprite(cr, Math.min(3, Math.floor(frac * 3.999))), wx, wy);
-              if (frac >= 1) {
-                const a = 0.5 + 0.5 * Math.sin(T * 4 + x);
-                ctx.fillStyle = `rgba(255,240,150,${a * 0.5})`;
-                ctx.fillRect(wx + 7, wy + 2, 2, 2);
-              }
-            }
+        if (z) this.drawZone(x, y, z, world.zoneCrop[i], lw);
+        const cr = world.crop[i];
+        if (cr > 0) {
+          const frac = world.growth[i] / CROPS[cr].grow;
+          blit(ctx, cropSprite(cr, Math.min(3, Math.floor(frac * 3.999))), wx, wy);
+          if (frac >= 1 && cr !== 11) {
+            const a = 0.5 + 0.5 * Math.sin(T * 4 + x);
+            ctx.fillStyle = `rgba(255,240,150,${a * 0.6})`;
+            ctx.beginPath();
+            ctx.arc(wx + 8, wy + 3, 1, 0, Math.PI * 2);
+            ctx.fill();
           }
-          ctx.strokeStyle = z === 1 ? 'rgba(255,170,80,0.85)' : 'rgba(120,200,110,0.8)';
-          ctx.lineWidth = lw * 1.2;
-          ctx.beginPath();
-          if (world.zone[world.index(x, Math.max(0, y - 1))] !== z || y === 0) (ctx.moveTo(wx, wy + 0.3), ctx.lineTo(wx + TILE, wy + 0.3));
-          if (y === world.height - 1 || world.zone[world.index(x, Math.min(world.height - 1, y + 1))] !== z) (ctx.moveTo(wx, wy + TILE - 0.3), ctx.lineTo(wx + TILE, wy + TILE - 0.3));
-          if (x === 0 || world.zone[world.index(x - 1, y)] !== z) (ctx.moveTo(wx + 0.3, wy), ctx.lineTo(wx + 0.3, wy + TILE));
-          if (x === world.width - 1 || world.zone[world.index(x + 1, y)] !== z) (ctx.moveTo(wx + TILE - 0.3, wy), ctx.lineTo(wx + TILE - 0.3, wy + TILE));
-          ctx.stroke();
         }
 
         const s = world.structure[i];
         if (s) {
           const def = STRUCTS[s];
-          ctx.drawImage(structSprite(s), wx, wy);
-          const hp = game.structHp.get(i);
-          if (hp !== undefined && hp < def.hp * 0.7) {
-            ctx.drawImage(crackSprite(hp < def.hp * 0.35 ? 3 : 2), wx, wy);
+          // sombra e sprite
+          if (def.blocks) {
+            ctx.fillStyle = 'rgba(0,0,0,0.18)';
+            ctx.fillRect(wx + 1, wy + TILE - 1, TILE, 1.4);
           }
+          blit(ctx, structSprite(s), wx, wy - STRUCT_TOP);
+          const hp = game.structHp.get(i);
+          if (hp !== undefined && hp < def.hp * 0.7) blit(ctx, crackSprite(hp < def.hp * 0.35 ? 3 : 2), wx, wy);
           if (def.light) {
             const flick = 1 + 0.08 * Math.sin(T * 9 + i);
             lights.push([wx + 8, wy + 8, def.light * TILE * flick, def.station ? 0.9 : 0.8]);
-            if (def.warm || def.key === 'torch' || def.key === 'furnace' || def.key === 'smithy') {
+            if (def.warm || def.key === 'torch' || def.key === 'furnace' || def.key === 'smithy' || def.key === 'campfire') {
               const f = 0.5 + 0.5 * Math.sin(T * 11 + i);
-              ctx.fillStyle = `rgba(255,${180 + f * 60},60,${0.45 + f * 0.4})`;
-              ctx.fillRect(wx + (def.key === 'torch' ? 7 : 6), wy + (def.key === 'torch' ? 3 : 9), def.key === 'torch' ? 2 : 4, def.key === 'torch' ? 2 : 3);
-              if (Math.random() < 0.04) this.effects.consume([{ k: 'hit', x: x + 0.5, y: y + 0.4, mat: 'smelt' }]);
+              ctx.fillStyle = `rgba(255,${190 + f * 50},80,${0.2 + f * 0.25})`;
+              ctx.beginPath();
+              ctx.ellipse(wx + 8, wy + (def.key === 'torch' ? 4 : 11), 2.6, 2, 0, 0, Math.PI * 2);
+              ctx.fill();
+              if (Math.random() < 0.035) this.effects.consume([{ k: 'hit', x: x + 0.5, y: y + 0.4, mat: 'smelt' }]);
             }
+          }
+          const owner = def.comfort ? game.bedOwner.get(i) : undefined;
+          const oc = owner !== undefined ? byId.get(owner) : undefined;
+          if (oc) {
+            ctx.beginPath();
+            ctx.arc(wx + 13, wy + 3, 1.9, 0, Math.PI * 2);
+            ctx.fillStyle = this.lookOf(oc).shirt;
+            ctx.fill();
+            ctx.lineWidth = 0.7;
+            ctx.strokeStyle = '#fff';
+            ctx.stroke();
+            notes.push([oc.name, wx + 8, wy - 1]);
           }
         }
 
@@ -223,12 +267,16 @@ export class Renderer {
 
         const it = game.items.get(i);
         if (it) {
-          ctx.fillStyle = 'rgba(0,0,0,0.2)';
+          ctx.fillStyle = 'rgba(0,0,0,0.22)';
           ctx.beginPath();
-          ctx.ellipse(wx + 8, wy + 13, 5, 2, 0, 0, Math.PI * 2);
+          ctx.ellipse(wx + 8, wy + 13.4, 5, 1.8, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.drawImage(itemSprite(it.type), wx, wy);
-          if (it.count > 1) counts.push([String(it.count), wx + TILE - 1, wy + TILE - 1]);
+          blit(ctx, itemSprite(it.type), wx, wy - 0.6 + Math.sin(T * 2 + i) * 0.12);
+          if (it.count > 1) counts.push([String(it.count), wx + TILE - 0.5, wy + TILE - 0.5]);
+          if (this.overlay.sel?.type === 'tile' && this.overlay.sel.idx === i && it.dur !== undefined) {
+            const max = ITEMS[it.type].dur ?? 1;
+            progress.push([wx + 2, wy - 2, it.dur / max]);
+          }
         }
 
         const d = world.designation[i];
@@ -249,20 +297,19 @@ export class Renderer {
             ctx.lineTo(cx, cy + dy * L);
           }
           ctx.stroke();
-          const total = d === 1 ? CHOP_WORK : MINE_WORK;
           if (d === 3) continue;
+          const total = d === 1 ? CHOP_WORK : MINE_WORK;
           const done = game.workDone.get(i) ?? 0;
           if (done > 0) {
             const f = Math.min(1, done / total);
-            if (d === 2) ctx.drawImage(crackSprite(f < 0.33 ? 1 : f < 0.66 ? 2 : 3), wx, wy);
-            progress.push([wx + 2, wy + (d === 1 ? -11 : 1), f]);
+            if (d === 2) blit(ctx, crackSprite(f < 0.33 ? 1 : f < 0.66 ? 2 : 3), wx, wy);
+            progress.push([wx + 2, wy + (d === 1 ? -13 : 1), f]);
           }
         }
       }
     }
 
     // Camada 2: árvores e criaturas ordenadas por linha.
-    const tree = treeSprite();
     const labels: Array<[string, number, number]> = [];
     const hpBars: Array<[number, number, number]> = [];
     const bubbles: Array<[string, number, number]> = [];
@@ -271,53 +318,18 @@ export class Renderer {
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const i = world.index(x, y);
-        if (!world.trees[i]) continue;
-        const wx = x * TILE;
-        const wy = y * TILE - 8;
-        const working = active.has(i);
-        const f = Math.min(1, (game.workDone.get(i) ?? 0) / CHOP_WORK);
-        const shake = working ? Math.sin(T * 46) * (0.5 + f) : 0;
-        const sway = Math.sin(T * 1.4 + x * 0.7 + y * 0.3) * 0.5 + shake;
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
-        ctx.beginPath();
-        ctx.ellipse(wx + 8 + shake, wy + 22, 7, 2.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.drawImage(tree, 0, 12, TILE, 12, wx + shake, wy + 12, TILE, 12);
-        ctx.drawImage(tree, 0, 0, TILE, 12, wx + sway, wy, TILE, 12);
-        if (f > 0.15) {
-          ctx.fillStyle = PAL.woodLight;
-          ctx.fillRect(wx + 7 + shake, wy + 20, 2, 1);
-        }
-        if (f > 0.45) {
-          ctx.fillStyle = PAL.outline;
-          ctx.fillRect(wx + 7 + shake, wy + 19, 1, 2);
-        }
-        if (f > 0.75) {
-          ctx.fillStyle = PAL.woodLight;
-          ctx.fillRect(wx + 8 + shake, wy + 21, 1, 1);
-        }
+        const v = world.trees[i];
+        if (!v) continue;
+        this.drawTree(x, y, v, active.has(i), Math.min(1, (game.workDone.get(i) ?? 0) / CHOP_WORK), T);
       }
       for (const e of game.enemies) {
-        if (e.y !== y) continue;
-        const t = e.t < 1 && game.speed > 0 ? Math.min(1, e.t + alpha / ENEMY_TYPES[e.kind].move) : e.t;
-        const ex = (e.fx + (e.x - e.fx) * t) * TILE;
-        const ey = (e.fy + (e.y - e.fy) * t) * TILE;
-        const frame = e.t < 1 ? ((e.x + e.y) & 1 ? (t < 0.5 ? 1 : 2) : t < 0.5 ? 2 : 1) : 0;
-        let spr = enemySprite(e.kind, frame);
-        if (game.tick - e.flash < 6) spr = flashSprite(spr);
-        this.drawBody(spr, ex, ey - (e.t < 1 ? Math.abs(Math.sin(t * Math.PI)) : 0), e.facing, false, e.kind === 'brute' ? 1.18 : 1);
-        hpBars.push([ex, ey, e.hp / e.maxHp]);
-        if (e.kind === 'archer' && e.cd > 0) {
-          ctx.drawImage(handSprite('bow', PAL.woodLight), ex + (e.facing > 0 ? 9 : -2), ey + 4);
-        }
-        if (this.overlay.sel?.type === 'enemy' && this.overlay.sel.id === e.id) this.ring(ex + 8, ey + 14, '#ff5a5a', T);
+        if (e.y === y) this.drawEnemyUnit(e, alpha, T, hpBars, lights);
       }
       for (const c of game.colonists) {
-        if (c.y !== y) continue;
-        this.drawColonist(c, alpha, T, labels, hpBars, bubbles, zzz, carried, lights);
+        if (c.y === y) this.drawColonist(c, alpha, T, labels, hpBars, bubbles, zzz, carried, lights);
       }
     }
-    for (const [type, cx, cy] of carried) ctx.drawImage(itemSprite(type), 0, 0, TILE, TILE, cx, cy, 8, 8);
+    for (const [type, cx, cy] of carried) blit(ctx, itemSprite(type), cx, cy, 8, 8);
 
     for (const [bx, by, f] of progress) this.bar(bx, by, TILE - 4, f, '#ffd23f');
     this.effects.drawWorld(ctx, camera.zoom);
@@ -353,9 +365,9 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawLighting(hourOf(game.tick), lights, scale, camera, T);
     const tint = ['', '', 'rgba(255,140,40,0.07)', 'rgba(190,215,255,0.16)'][seasonOf(game.tick)];
-    if (tint) {
+    if (tint && camera.x < SURFACE_W * TILE) {
       ctx.fillStyle = tint;
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      ctx.fillRect(0, 0, Math.min(this.canvas.width, sx(SURFACE_W * TILE)), this.canvas.height);
     }
 
     ctx.font = `bold ${Math.round(10 * dpr)}px system-ui, sans-serif`;
@@ -373,7 +385,7 @@ export class Renderer {
       ctx.strokeText(text, sx(wx), sy(wy));
       ctx.fillText(text, sx(wx), sy(wy));
     }
-    for (const [, zx, zy] of zzz.map((z) => ['', z[0], z[1]] as const)) {
+    for (const [zx, zy] of zzz) {
       const k = (T * 1.5 + zx) % 1;
       ctx.globalAlpha = 1 - k;
       ctx.fillStyle = '#9ad0ff';
@@ -384,16 +396,16 @@ export class Renderer {
     ctx.font = `bold ${Math.round(11 * dpr)}px system-ui, sans-serif`;
     ctx.fillStyle = '#7dff9a';
     for (const [name, wx, wy] of labels) {
-      ctx.strokeText(name, sx(wx), sy(wy) - 3 * dpr);
-      ctx.fillText(name, sx(wx), sy(wy) - 3 * dpr);
+      ctx.strokeText(name, sx(wx), sy(wy) - 2 * dpr);
+      ctx.fillText(name, sx(wx), sy(wy) - 2 * dpr);
     }
     for (const [hx, hy, frac] of hpBars) {
-      const bw = TILE * scale;
-      const by = sy(hy) - 1 * dpr;
+      const bw = TILE * scale * 0.8;
+      const by = sy(hy);
       ctx.fillStyle = '#400';
-      ctx.fillRect(sx(hx), by, bw, 3 * dpr);
+      ctx.fillRect(sx(hx) - bw / 2, by, bw, 3 * dpr);
       ctx.fillStyle = frac > 0.4 ? '#4c4' : '#e44';
-      ctx.fillRect(sx(hx), by, bw * Math.max(0, frac), 3 * dpr);
+      ctx.fillRect(sx(hx) - bw / 2, by, bw * Math.max(0, frac), 3 * dpr);
     }
     for (const [emoji, wx, wy] of bubbles) this.drawBubble(emoji, sx(wx), sy(wy) - 15 * dpr);
     this.effects.drawFloaters(ctx, (wx, wy) => [sx(wx), sy(wy)], dpr);
@@ -414,12 +426,70 @@ export class Renderer {
 
   // ------------------------------------------------------------ auxiliares
 
+  private waves(x: number, y: number, T: number, deep: boolean): void {
+    const { ctx } = this;
+    const wx = x * TILE;
+    const wy = y * TILE;
+    for (let k = 0; k < 2; k++) {
+      const phase = T * 0.9 + hash2(x, y, k) * 6.28;
+      const yy = wy + 4 + k * 7 + Math.sin(phase) * 1.2;
+      const a = 0.1 + 0.12 * (0.5 + 0.5 * Math.sin(phase * 1.3));
+      ctx.beginPath();
+      ctx.moveTo(wx + 2, yy);
+      ctx.quadraticCurveTo(wx + 5, yy - 1.2, wx + 8, yy);
+      ctx.quadraticCurveTo(wx + 11, yy + 1.2, wx + 14, yy);
+      ctx.strokeStyle = `rgba(255,255,255,${a})`;
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    }
+    const s = Math.sin(T * 2.2 + hash2(x, y) * 6.28);
+    if (deep && s > 0.9) {
+      ctx.fillStyle = `rgba(255,255,255,${(s - 0.9) * 6})`;
+      ctx.beginPath();
+      ctx.arc(wx + 3 + hash2(x, y, 5) * 10, wy + 3 + hash2(x, y, 6) * 10, 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private drawZone(x: number, y: number, z: number, crop: number, lw: number): void {
+    const { ctx, game } = this;
+    const world = game.world;
+    const wx = x * TILE;
+    const wy = y * TILE;
+    const forest = z === 2 && crop === 11;
+    ctx.fillStyle = z === 1 ? 'rgba(255,160,70,0.2)' : forest ? 'rgba(60,160,70,0.2)' : 'rgba(90,55,25,0.38)';
+    ctx.fillRect(wx, wy, TILE, TILE);
+    if (z === 2 && !forest) {
+      ctx.fillStyle = 'rgba(50,28,12,0.4)';
+      for (let ry = 3; ry < TILE; ry += 5) {
+        ctx.fillRect(wx + 0.5, wy + ry, TILE - 1, 1.1);
+        ctx.fillStyle = 'rgba(255,220,170,0.1)';
+        ctx.fillRect(wx + 0.5, wy + ry - 0.6, TILE - 1, 0.5);
+        ctx.fillStyle = 'rgba(50,28,12,0.4)';
+      }
+    }
+    const col = z === 1 ? 'rgba(255,170,80,0.85)' : forest ? 'rgba(110,210,120,0.85)' : 'rgba(150,210,110,0.8)';
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw * 1.2;
+    ctx.beginPath();
+    const same = (nx: number, ny: number) => world.inBounds(nx, ny) && world.zone[world.index(nx, ny)] === z && (z !== 2 || (world.zoneCrop[world.index(nx, ny)] === 11) === forest);
+    if (!same(x, y - 1)) (ctx.moveTo(wx, wy + 0.3), ctx.lineTo(wx + TILE, wy + 0.3));
+    if (!same(x, y + 1)) (ctx.moveTo(wx, wy + TILE - 0.3), ctx.lineTo(wx + TILE, wy + TILE - 0.3));
+    if (!same(x - 1, y)) (ctx.moveTo(wx + 0.3, wy), ctx.lineTo(wx + 0.3, wy + TILE));
+    if (!same(x + 1, y)) (ctx.moveTo(wx + TILE - 0.3, wy), ctx.lineTo(wx + TILE - 0.3, wy + TILE));
+    ctx.stroke();
+  }
+
   private bar(x: number, y: number, w: number, frac: number, color: string): void {
     const { ctx } = this;
     ctx.fillStyle = 'rgba(0,0,0,0.65)';
-    ctx.fillRect(x - 0.5, y - 0.5, w + 1, 3);
+    ctx.beginPath();
+    ctx.roundRect(x - 0.5, y - 0.5, w + 1, 3, 1.5);
+    ctx.fill();
     ctx.fillStyle = color;
-    ctx.fillRect(x, y, w * Math.max(0, Math.min(1, frac)), 2);
+    ctx.beginPath();
+    ctx.roundRect(x, y, Math.max(0.1, w * Math.max(0, Math.min(1, frac))), 2, 1);
+    ctx.fill();
   }
 
   private ring(x: number, y: number, color: string, T: number): void {
@@ -431,6 +501,40 @@ export class Renderer {
     ctx.ellipse(x, y, 8, 3.5, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.globalAlpha = 1;
+  }
+
+  private drawTree(x: number, y: number, variant: number, working: boolean, f: number, T: number): void {
+    const { ctx } = this;
+    const wx = x * TILE;
+    const wy = y * TILE;
+    const spr = treeSprites(variant);
+    const shake = working ? Math.sin(T * 46) * (0.35 + f * 0.8) : 0;
+    const sway = Math.sin(T * 1.4 + x * 0.7 + y * 0.3) * 0.5 + shake * 1.5;
+    const ox = wx + 8 - TREE_BASE_X + shake * 0.4;
+    const oy = wy + 14.5 - TREE_BASE_Y;
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.beginPath();
+    ctx.ellipse(wx + 8 + 1.2, wy + 14.6, 7.5, 2.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    blit(ctx, spr.trunk, ox, oy);
+    if (f > 0.12) {
+      // entalhe no tronco que cresce com o trabalho
+      ctx.beginPath();
+      ctx.moveTo(wx + 7.2, wy + 9.4);
+      ctx.lineTo(wx + 7.2 + 2 + f * 2, wy + 10.4 + f * 1.4);
+      ctx.lineTo(wx + 7.2, wy + 11.4 + f * 2.4);
+      ctx.closePath();
+      ctx.fillStyle = '#f0d8a8';
+      ctx.fill();
+      ctx.lineWidth = 0.4;
+      ctx.strokeStyle = '#2b2030';
+      ctx.stroke();
+    }
+    ctx.save();
+    ctx.translate(ox + TREE_BASE_X, oy + TREE_BASE_Y);
+    ctx.transform(1, 0, sway / 26, 1, 0, 0);
+    blit(ctx, spr.canopy, -TREE_BASE_X, -TREE_BASE_Y);
+    ctx.restore();
   }
 
   private drawBlueprint(
@@ -446,23 +550,35 @@ export class Renderer {
     const wy = y * TILE;
     const isFloor = bp.kind >= 100;
     const spr = isFloor ? floorSprite(bp.kind - 100) : structSprite(bp.kind);
-    const types = Object.keys(bp.need) as ItemType[];
+    const oy = isFloor ? 0 : -STRUCT_TOP;
+    const types = Object.keys(bp.need);
     const ready = types.every((t) => (bp.have[t] ?? 0) >= (bp.need[t] ?? 0));
     const needTotal = types.reduce((s, t) => s + (bp.need[t] ?? 0), 0);
     const haveTotal = types.reduce((s, t) => s + Math.min(bp.have[t] ?? 0, bp.need[t] ?? 0), 0);
-    ctx.globalAlpha = 0.35;
-    ctx.drawImage(spr, wx, wy);
+    ctx.globalAlpha = ready ? 0.3 : 0.4;
+    blit(ctx, spr, wx, wy + oy);
     ctx.globalAlpha = 1;
     if (ready) {
       const p = Math.max(0, Math.min(1, 1 - bp.work / bp.total));
-      const h = Math.floor(TILE * p);
-      if (h > 0) ctx.drawImage(spr, 0, TILE - h, TILE, h, wx, wy + TILE - h, TILE, h);
+      if (p > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(wx - 1, wy + oy + (TILE + STRUCT_TOP) * (1 - p), TILE + 2, (TILE + STRUCT_TOP) * p + 1);
+        ctx.clip();
+        blit(ctx, spr, wx, wy + oy);
+        ctx.restore();
+      }
       this.bar(wx + 2, wy - 3, TILE - 4, p, '#7dff9a');
     } else {
       this.bar(wx + 2, wy - 3, TILE - 4, haveTotal / needTotal, '#6fb7ff');
       notes.push([`${haveTotal}/${needTotal}`, wx + 8, wy - 5]);
+      const t0 = types.find((t) => (bp.have[t] ?? 0) < (bp.need[t] ?? 0));
+      if (t0) {
+        ctx.globalAlpha = 0.9;
+        blit(ctx, itemSprite(t0), wx + 4, wy + 4, 8, 8);
+        ctx.globalAlpha = 1;
+      }
     }
-    // Andaime tracejado pulsante.
     ctx.strokeStyle = ready ? '#ffe27a' : '#9ec8ff';
     ctx.globalAlpha = 0.6 + 0.4 * Math.sin(T * 4 + x);
     ctx.lineWidth = lw * 1.4;
@@ -470,35 +586,6 @@ export class Renderer {
     ctx.strokeRect(wx + 0.5, wy + 0.5, TILE - 1, TILE - 1);
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
-    if (!ready) {
-      const t0 = types.find((t) => (bp.have[t] ?? 0) < (bp.need[t] ?? 0));
-      if (t0) {
-        ctx.globalAlpha = 0.9;
-        ctx.drawImage(itemSprite(t0), 0, 0, TILE, TILE, wx + 4, wy + 4, 8, 8);
-        ctx.globalAlpha = 1;
-      }
-    }
-  }
-
-  /** Corpo (colonista ou invasor) com sombra, espelhado conforme a direção. */
-  private drawBody(spr: HTMLCanvasElement, px: number, py: number, facing: 1 | -1, lying: boolean, scale = 1): void {
-    const { ctx } = this;
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath();
-    ctx.ellipse(px + 8, py + 14.5, lying ? 7 : 5, 2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.save();
-    if (lying) {
-      ctx.translate(px + 8, py + 14);
-      ctx.rotate(-Math.PI / 2);
-      ctx.drawImage(spr, -8, -14);
-    } else {
-      ctx.translate(px + 8, py + 16);
-      if (facing < 0) ctx.scale(-1, 1);
-      ctx.scale(scale, scale);
-      ctx.drawImage(spr, -8, -16);
-    }
-    ctx.restore();
   }
 
   private drawColonist(
@@ -510,67 +597,98 @@ export class Renderer {
     bubbles: Array<[string, number, number]>,
     zzz: Array<[number, number]>,
     carried: Array<[ItemType, number, number]>,
-    lights: Array<[number, number, number, number]>,
+    lights: Light[],
   ): void {
     const { ctx, game } = this;
     const t = c.t < 1 && game.speed > 0 ? Math.min(1, c.t + (alpha * c.stepSpeed) / MOVE_TICKS) : c.t;
-    const px = (c.fx + (c.x - c.fx) * t) * TILE;
-    let py = (c.fy + (c.y - c.fy) * t) * TILE;
-    const moving = c.t < 1;
+    const teleport = Math.abs(c.fx - c.x) + Math.abs(c.fy - c.y) > 1;
+    const px = (teleport ? c.x : c.fx + (c.x - c.fx) * t) * TILE;
+    const py = (teleport ? c.y : c.fy + (c.y - c.fy) * t) * TILE;
+    const moving = c.t < 1 && !teleport;
     const task = c.task;
     const handDef = task && task.stage === 'work' ? HAND_FOR[task.kind] : undefined;
     const working = !!handDef;
-    if (moving) py -= Math.abs(Math.sin(t * Math.PI)) * 1.2;
-    else if (working) py += Math.sin(T * 14 + c.id) * 0.35;
-    const frame = moving ? ((c.x + c.y) & 1 ? (t < 0.5 ? 1 : 2) : t < 0.5 ? 2 : 1) : 0;
-    let spr = colonistSprite(this.lookOf(c), frame);
-    if (game.tick - c.flash < 6) spr = flashSprite(spr);
+    const feetX = px + 8;
+    let feetY = py + 15;
+    if (moving) feetY -= Math.abs(Math.sin(t * Math.PI)) * 0.9;
 
-    this.drawBody(spr, px, py, c.facing, c.sleeping);
-
-    // Ferramenta ou arma na mão: balança durante o trabalho e o combate.
-    let handIcon: string | null = null;
-    let handColor: string = PAL.stoneLight;
+    let held: { icon: string; color: string } | null = null;
     if (c.fighting && !moving) {
       const wp = c.equip.weapon;
-      handIcon = wp ? ITEMS[wp.type].icon : 'club';
-      handColor = wp ? (ITEMS[wp.type].color ?? PAL.stoneLight) : PAL.skin;
+      held = wp ? { icon: ITEMS[wp.type].icon, color: ITEMS[wp.type].color ?? '#aab4bf' } : null;
     } else if (handDef) {
       const g = handDef.slot ? c.equip[handDef.slot] : undefined;
-      handIcon = g ? ITEMS[g.type].icon : handDef.icon;
-      handColor = g ? (ITEMS[g.type].color ?? PAL.stoneLight) : PAL.woodLight;
+      held = g ? { icon: ITEMS[g.type].icon, color: ITEMS[g.type].color ?? '#aab4bf' } : { icon: handDef.icon, color: '#8e939c' };
+    } else if (c.equip.weapon) {
+      held = { icon: ITEMS[c.equip.weapon.type].icon, color: ITEMS[c.equip.weapon.type].color ?? '#aab4bf' };
     }
-    if (handIcon && !c.sleeping) {
-      const swing = Math.sin(T * 12 + c.id * 1.3);
-      ctx.save();
-      ctx.translate(px + 8, py);
-      if (c.facing < 0) ctx.scale(-1, 1);
-      ctx.translate(6, 9);
-      ctx.rotate(0.35 + swing * (handIcon === 'bow' || handIcon === 'rod' ? 0.25 : 0.9));
-      ctx.drawImage(handSprite(handIcon, handColor), -4, -7);
-      ctx.restore();
-    }
+    const pose: PersonPose = {
+      facing: c.facing,
+      walk: (c.t + ((c.x + c.y) & 1)) * Math.PI,
+      moving,
+      swing: 1.35 + Math.sin(T * 12 + c.id * 1.3) * 0.95,
+      working,
+      fighting: c.fighting && !moving,
+      lying: c.sleeping,
+      t: T + c.id,
+      held,
+      flash: game.tick - c.flash < 6,
+    };
 
-    if (c.carrying) carried.push([c.carrying.type, px + 4, py - 5]);
-    labels.push([c.name, px + TILE / 2, py]);
-    if (c.hp < 100) hpBars.push([px, py, c.hp / 100]);
-    if (c.sleeping) zzz.push([px + TILE, py]);
-    if (c.bubble && c.bubble.until > game.tick) bubbles.push([c.bubble.text, px + TILE / 2, py]);
-    if (this.overlay.sel?.type === 'colonist' && this.overlay.sel.id === c.id) this.ring(px + 8, py + 14, '#7dff9a', T);
-    lights.push([px + 8, py + 8, 2.6 * TILE, 0.5]);
+    // sombra
+    ctx.fillStyle = 'rgba(0,0,0,0.26)';
+    ctx.beginPath();
+    ctx.ellipse(feetX, py + 15.4, c.sleeping ? 8 : 5.4, 1.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(feetX, feetY);
+    drawPerson(ctx, this.lookOf(c), pose);
+    ctx.restore();
+
+    if (c.carrying) carried.push([c.carrying.type, feetX - 4, feetY - 25]);
+    labels.push([c.name, feetX, feetY - 21]);
+    if (c.hp < 100) hpBars.push([feetX, feetY - 21 + 1, c.hp / 100]);
+    if (c.sleeping) zzz.push([feetX + 5, feetY - 10]);
+    if (c.bubble && c.bubble.until > game.tick) bubbles.push([c.bubble.text, feetX, feetY - 21]);
+    if (this.overlay.sel?.type === 'colonist' && this.overlay.sel.id === c.id) this.ring(feetX, feetY, '#7dff9a', T);
+    lights.push([feetX, feetY - 6, (game.world.inCave(c.x) ? 4.2 : 2.6) * TILE, game.world.inCave(c.x) ? 0.95 : 0.5]);
   }
 
-  /** Aparência: armadura, elmo, escudo e roupa aparecem no sprite. */
-  private lookOf(c: Colonist): Look {
-    const look: Look = { hair: c.hair, cloth: c.cloth };
-    const body = c.equip.body;
-    const cl = c.equip.clothes;
-    if (body) look.torso = ITEMS[body.type].color;
-    else if (cl) look.torso = cl.type === 'tunic' ? undefined : ITEMS[cl.type].color;
-    else look.bare = true;
-    if (c.equip.head) look.helmet = ITEMS[c.equip.head.type].color;
-    if (c.equip.shield) look.shield = ITEMS[c.equip.shield.type].color;
-    return look;
+  private drawEnemyUnit(e: Enemy, alpha: number, T: number, hpBars: Array<[number, number, number]>, lights: Light[]): void {
+    const { ctx, game } = this;
+    const type = ENEMY_TYPES[e.kind];
+    const t = e.t < 1 && game.speed > 0 ? Math.min(1, e.t + alpha / type.move) : e.t;
+    const px = (e.fx + (e.x - e.fx) * t) * TILE;
+    const py = (e.fy + (e.y - e.fy) * t) * TILE;
+    const moving = e.t < 1;
+    const feetX = px + 8;
+    const feetY = py + 15 - (moving ? Math.abs(Math.sin(t * Math.PI)) * 0.8 : 0);
+    const held =
+      e.kind === 'archer' ? { icon: 'bow', color: '#a8743c' } : e.kind === 'brute' || e.kind === 'raider' ? { icon: 'club', color: '#a8743c' } : e.kind === 'goblin' ? { icon: 'knife', color: '#8e939c' } : null;
+    const pose: PersonPose = {
+      facing: e.facing,
+      walk: (e.t + ((e.x + e.y) & 1)) * Math.PI,
+      moving,
+      swing: 1.4 + Math.sin(T * 14 + e.id) * 0.8,
+      working: false,
+      fighting: e.cd > 0 && e.kind !== 'archer',
+      lying: false,
+      t: T + e.id,
+      held,
+      flash: game.tick - e.flash < 6,
+    };
+    const big = e.kind === 'golem' ? 1.35 : e.kind === 'brute' ? 1.3 : 1;
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(feetX, py + 15.4, 5.4 * big, 1.9 * big, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(feetX, feetY);
+    drawEnemy(ctx, e.kind as EnemyArt, pose);
+    ctx.restore();
+    hpBars.push([feetX, feetY - 19 * big, e.hp / e.maxHp]);
+    if (this.overlay.sel?.type === 'enemy' && this.overlay.sel.id === e.id) this.ring(feetX, feetY, '#ff5a5a', T);
+    if (e.cave && e.kind === 'golem') lights.push([feetX, feetY - 12, 3 * TILE, 0.5]);
   }
 
   private drawSelection(T: number, lw: number): void {
@@ -595,15 +713,20 @@ export class Renderer {
       ctx.lineDashOffset = -T * 8;
       ctx.beginPath();
       ctx.moveTo(c.x * TILE + 8, c.y * TILE + 8);
-      for (const i of c.path) ctx.lineTo((i % w.width) * TILE + 8, Math.floor(i / w.width) * TILE + 8);
+      let px = c.x;
+      for (const i of c.path) {
+        const nx = i % w.width;
+        // Passagens por portal não viram uma linha atravessando o mapa.
+        if (Math.abs(nx - px) > 2) ctx.moveTo(nx * TILE + 8, Math.floor(i / w.width) * TILE + 8);
+        else ctx.lineTo(nx * TILE + 8, Math.floor(i / w.width) * TILE + 8);
+        px = nx;
+      }
       ctx.stroke();
       ctx.setLineDash([]);
       if (c.task && c.task.kind !== 'sleep' && c.task.kind !== 'guard' && c.task.kind !== 'wander') {
-        const tx = c.task.tx * TILE;
-        const ty = c.task.ty * TILE;
         ctx.strokeStyle = `rgba(255,226,122,${pulse})`;
         ctx.lineWidth = 1.6 * lw;
-        ctx.strokeRect(tx + 1, ty + 1, TILE - 2, TILE - 2);
+        ctx.strokeRect(c.task.tx * TILE + 1, c.task.ty * TILE + 1, TILE - 2, TILE - 2);
       }
     }
   }
@@ -633,27 +756,34 @@ export class Renderer {
     ctx.fillText(text, x, by + h - 5 * dpr);
   }
 
-  /** Escuridão da noite com buracos de luz (fornalhas, colonos) e brilho quente. */
-  private drawLighting(
-    hour: number,
-    lights: Array<[number, number, number, number]>,
-    scale: number,
-    camera: Camera,
-    T: number,
-  ): void {
-    const { ctx, lightCtx: lc } = this;
+  /**
+   * Escuridão da noite e do subsolo, com buracos de luz (fornalhas, tochas, colonos, cristais)
+   * e brilho quente. O subsolo inexplorado fica totalmente preto.
+   */
+  private drawLighting(hour: number, lights: Light[], scale: number, camera: Camera, T: number): void {
+    const { ctx, lightCtx: lc, game } = this;
     const { dark, warm } = lighting(hour);
+    const caveX = (SURFACE_W * TILE - camera.x) * scale;
+    const seesCave = caveX < this.canvas.width;
     if (warm > 0.01) {
       ctx.fillStyle = `rgba(255,140,50,${warm})`;
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      ctx.fillRect(0, 0, Math.min(this.canvas.width, Math.max(0, caveX)), this.canvas.height);
     }
-    if (dark <= 0.02) return;
+    if (dark <= 0.02 && !seesCave) return;
     lc.globalCompositeOperation = 'source-over';
     lc.clearRect(0, 0, this.light.width, this.light.height);
-    lc.fillStyle = `rgba(8,14,48,${dark})`;
-    lc.fillRect(0, 0, this.light.width, this.light.height);
+    if (dark > 0.02) {
+      lc.fillStyle = `rgba(8,14,48,${dark})`;
+      lc.fillRect(0, 0, Math.max(0, Math.min(this.light.width, caveX)), this.light.height);
+    }
+    if (seesCave) {
+      const x0 = Math.max(0, caveX);
+      lc.fillStyle = game.mineBuilt ? 'rgba(3,4,12,0.82)' : 'rgba(0,0,0,1)';
+      lc.fillRect(x0, 0, this.light.width - x0, this.light.height);
+    }
     lc.globalCompositeOperation = 'destination-out';
     for (const [wx, wy, r, strength] of lights) {
+      if (!game.mineBuilt && wx >= SURFACE_W * TILE) continue;
       const x = (wx - camera.x) * scale;
       const y = (wy - camera.y) * scale;
       const rad = r * scale;
@@ -665,20 +795,23 @@ export class Renderer {
       lc.fillRect(x - rad, y - rad, rad * 2, rad * 2);
     }
     ctx.drawImage(this.light, 0, 0);
-    // Brilho quente ao redor das fornalhas.
+    // Brilho quente ao redor das fontes de fogo.
     ctx.globalCompositeOperation = 'lighter';
     for (const [wx, wy, r, strength] of lights) {
-      if (strength < 0.8) continue;
+      if (strength < 0.8 || (!game.mineBuilt && wx >= SURFACE_W * TILE)) continue;
+      const underground = wx >= SURFACE_W * TILE;
+      if (!underground && dark <= 0.02) continue;
       const x = (wx - camera.x) * scale;
       const y = (wy - camera.y) * scale;
       const rad = r * scale * 0.55;
       const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
       const f = 0.85 + 0.15 * Math.sin(T * 10);
-      g.addColorStop(0, `rgba(255,150,60,${0.28 * f * (dark / 0.58)})`);
+      g.addColorStop(0, `rgba(255,150,60,${0.26 * f * (underground ? 1 : dark / 0.58)})`);
       g.addColorStop(1, 'rgba(255,150,60,0)');
       ctx.fillStyle = g;
       ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
     }
     ctx.globalCompositeOperation = 'source-over';
+    void PAL;
   }
 }

@@ -6,7 +6,7 @@ export type { Selection };
 
 export type Tool =
   | { kind: 'chop' | 'mine' | 'fish' | 'cancel' | 'rally' }
-  | { kind: 'zone'; what: 'stock' | 'farm' | 'erase'; crop: number }
+  | { kind: 'zone'; what: 'stock' | 'farm' | 'forest' | 'erase'; crop: number }
   | { kind: 'build'; struct: number };
 
 /** Estado de interface compartilhado entre input, HUD e renderer. */
@@ -41,6 +41,7 @@ export function toolLabel(t: Tool): string {
       return `Construir: ${buildable(t.struct).name}`;
     case 'zone':
       if (t.what === 'stock') return 'Zona de estoque';
+      if (t.what === 'forest') return 'Zona de floresta';
       if (t.what === 'farm') return `Fazenda: ${CROPS[t.crop].name}`;
       return 'Apagar zona';
   }
@@ -70,6 +71,7 @@ export function applyTool(game: Game, tool: Tool, rect: Rect): string {
       return game.squad.drafted ? 'Esquadrão a caminho' : 'Ponto marcado. Convoque o esquadrão.';
     case 'build': {
       const r = game.placeBlueprint(tool.struct, rect);
+      if (r.reason) return r.reason;
       if (r.lacking) return r.placed ? `Faltam materiais (${r.placed} projeto(s) criado(s))` : 'Faltam materiais';
       return r.placed ? `${r.placed} projeto(s) criado(s)` : 'Local inválido';
     }

@@ -61,6 +61,8 @@ export const RECIPES: Recipe[] = [
   r('cloth_flax', LOOM, { flax: 3 }, { cloth: 2 }, 55),
   r('cord_flax', LOOM, { flax: 1 }, { cord: 2 }, 25),
   r('cord_cotton', LOOM, { cotton: 1 }, { cord: 1 }, 25),
+  r('cloth_silk', LOOM, { silk: 2 }, { cloth: 3 }, 40),
+  r('cord_silk', LOOM, { silk: 1 }, { cord: 3 }, 20),
   r('tunic', LOOM, { cloth: 3 }, { tunic: 1 }, 60),
   r('coat', LOOM, { cloth: 3, leather: 2 }, { coat: 1 }, 90),
   r('wool_hat', LOOM, { cloth: 2 }, { wool_hat: 1 }, 40),

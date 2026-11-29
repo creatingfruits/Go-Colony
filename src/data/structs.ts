@@ -1,6 +1,6 @@
 import type { ItemType } from './items';
 
-export type StructCat = 'wall' | 'furniture' | 'station' | 'deco';
+export type StructCat = 'wall' | 'furniture' | 'station' | 'deco' | 'mine';
 
 export interface Buildable {
   id: number;
@@ -23,6 +23,8 @@ export interface Buildable {
   warm?: boolean;
   /** Piso: multiplicador de velocidade. */
   speed?: number;
+  /** Não aparece nos menus de construção. */
+  hidden?: boolean;
   /** Cores do desenho. */
   c1: string;
   c2: string;
@@ -63,6 +65,13 @@ add(b({ id: 27, key: 'statue', name: 'Estátua', cat: 'deco', cost: { stone: 8 }
 add(b({ id: 28, key: 'flowerpot', name: 'Vaso de flores', cat: 'deco', cost: { wood: 1, herb: 1 }, work: 10, blocks: false, beauty: 2, c1: '#b8553a', c2: '#e56b9a' }));
 add(b({ id: 29, key: 'rug', name: 'Tapete', cat: 'deco', cost: { cloth: 2 }, work: 12, blocks: false, beauty: 2, c1: '#b04fa8', c2: '#e8c060' }));
 
+add(b({ id: 30, key: 'crystal_statue', name: 'Estátua de cristal', cat: 'deco', cost: { stone: 4, gem: 2 }, work: 70, hp: 100, beauty: 8, light: 3, c1: '#7ad8ff', c2: '#3a8ac8' }));
+add(b({ id: 31, key: 'lantern', name: 'Lanterna de cristal', cat: 'deco', cost: { plank: 1, gem: 1 }, work: 20, blocks: false, beauty: 3, light: 7, c1: '#7ad8ff', c2: '#a8743c' }));
+
+// Mina: a entrada leva ao subsolo; a escada é criada junto com o mapa.
+add(b({ id: 60, key: 'mine_entrance', name: 'Entrada da mina', cat: 'mine', cost: { wood: 20, stone: 20 }, work: 140, blocks: false, hp: 300, light: 4, c1: '#5b5f66', c2: '#a8743c' }));
+add(b({ id: 61, key: 'stairs', name: 'Escada para a superfície', cat: 'mine', cost: {}, work: 1, blocks: false, hp: 9999, light: 4, hidden: true, c1: '#8a8f98', c2: '#5b5f66' }));
+
 // Bancadas (cada uma permite criar itens relacionados)
 const st = (id: number, key: string, name: string, cost: Buildable['cost'], work: number, c1: string, c2: string, emblem: string, extra: Partial<Buildable> = {}) =>
   add(b({ id, key, name, cat: 'station', cost, work, station: true, c1, c2, emblem, hp: 60, ...extra }));
@@ -101,7 +110,9 @@ for (const s of Object.values(STRUCTS)) {
 BREAKABLE[7] = 1;
 BREAKABLE[8] = 1;
 
-export const STRUCT_LIST: Buildable[] = Object.values(STRUCTS);
+export const STRUCT_LIST: Buildable[] = Object.values(STRUCTS).filter((s) => !s.hidden);
+export const MINE_ENTRANCE = 60;
+export const STAIRS = 61;
 export const STATION_IDS: number[] = STRUCT_LIST.filter((s) => s.station).map((s) => s.id);
 export const BED_IDS: number[] = STRUCT_LIST.filter((s) => s.comfort).map((s) => s.id);
 export const TABLE_ID = 23;
@@ -112,4 +123,5 @@ export const CAT_LABEL: Record<string, string> = {
   furniture: 'Móveis',
   deco: 'Decoração',
   station: 'Bancadas',
+  mine: 'Mina',
 };

@@ -24,7 +24,8 @@ import {
   type Skill,
   type WorkType,
 } from '../data/defs';
-import { TABLE_ID } from '../data/structs';
+import { MINE_ENTRANCE, STAIRS, TABLE_ID, BLOCKS } from '../data/structs';
+import { FOREST_CROP } from '../data/crops';
 import {
   DAY_TICKS,
   FISH_WORK,
@@ -62,7 +63,7 @@ import type {
   Task,
   TaskKind,
 } from './types';
-import { generateWorld, Tile, World } from './world';
+import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_W, WORLD_H, WORLD_W, generateWorld, Tile, World } from './world';
 
 export * from './common';
 export type {
@@ -149,6 +150,12 @@ export class Game {
   nextId = 0;
   nextBill = 1;
   gameOver = false;
+  /** A mina foi construída: o subsolo está acessível. */
+  mineBuilt = false;
+  /** Dono de cada cama (índice do tile → id do colono). */
+  bedOwner = new Map<number, number>();
+  /** Dono do quarto de cada tile (-1 = sem dono), recalculado junto com o cache. */
+  roomOwner = new Int16Array(WORLD_W * WORLD_H).fill(-1);
 
   // ---- estado interno (público para os módulos de sim/*)
   lastStockHint = -99999;
@@ -174,10 +181,12 @@ export class Game {
   ) {
     this.rng = new Random(seed ^ 0x9e3779b9);
     if (snapshot) {
-      this.world = new World(128, 128);
+      this.world = new World(WORLD_W, WORLD_H);
       this.restore(snapshot);
     } else {
       this.world = generateWorld(seed);
+      this.world.structure[this.world.index(STAIRS_X, STAIRS_Y)] = STAIRS;
+      this.populateCaves();
       this.spawnColonists(5);
       this.spawnStartItems();
       this.log('Colônia foi fundada!', 'good');
@@ -193,8 +202,8 @@ export class Game {
   }
 
   spawnColonist(role?: Role): Colonist | null {
-    const cx = this.world.width >> 1;
-    const cy = this.world.height >> 1;
+    const cx = CENTER_X;
+    const cy = CENTER_Y;
     let x = -1;
     let y = -1;
     for (let tries = 0; tries < 80; tries++) {
@@ -228,6 +237,7 @@ export class Game {
       energy: 70 + this.rng.int(30),
       hp: 100,
       mood: 70,
+      bed: -1,
       squad: r === 'soldier',
       task: null,
       carrying: null,
@@ -258,8 +268,8 @@ export class Game {
   }
 
   private spawnStartItems(): void {
-    const cx = this.world.width >> 1;
-    const cy = this.world.height >> 1;
+    const cx = CENTER_X;
+    const cy = CENTER_Y;
     this.placeItem('wood', 40, cx + 5, cy + 2);
     this.placeItem('stone', 25, cx + 5, cy - 2);
     this.placeItem('potato', 16, cx - 5, cy + 2);
@@ -322,16 +332,21 @@ export class Game {
     this.emit({ k: 'gain', x: x + 0.5, y, text: `+${count} ${ITEMS[type].name}`, color: '#fff3a0' });
   }
 
+  /** Itens do subsolo só contam para a colônia depois que a mina é aberta. */
+  private counts(it: Item): boolean {
+    return this.mineBuilt || !this.world.inCave(it.x);
+  }
+
   countItem(type: ItemType): number {
     let n = 0;
-    for (const it of this.items.values()) if (it.type === type) n += it.count;
+    for (const it of this.items.values()) if (it.type === type && this.counts(it)) n += it.count;
     return n;
   }
 
   countAll(): Record<ItemType, number> {
     const out: Record<ItemType, number> = {};
     for (const t of ITEM_ORDER) out[t] = 0;
-    for (const it of this.items.values()) out[it.type] = (out[it.type] ?? 0) + it.count;
+    for (const it of this.items.values()) if (this.counts(it)) out[it.type] = (out[it.type] ?? 0) + it.count;
     return out;
   }
 
@@ -340,7 +355,7 @@ export class Game {
     if (this.countItem(type) < n) return false;
     let left = n;
     for (const [i, it] of [...this.items]) {
-      if (it.type !== type) continue;
+      if (it.type !== type || !this.counts(it)) continue;
       const take = Math.min(left, it.count);
       it.count -= take;
       left -= take;
@@ -352,7 +367,7 @@ export class Game {
 
   wealth(): number {
     let sum = 0;
-    for (const it of this.items.values()) sum += (ITEMS[it.type]?.value ?? 0) * it.count;
+    for (const it of this.items.values()) if (this.counts(it)) sum += (ITEMS[it.type]?.value ?? 0) * it.count;
     const s = this.world.structure;
     for (let i = 0; i < s.length; i++) {
       if (!s[i]) continue;
@@ -402,7 +417,7 @@ export class Game {
         } else if (what === 'mine' && w.tiles[i] === Tile.Stone) {
           w.designation[i] = 2;
           n++;
-        } else if (what === 'fish' && w.tiles[i] === Tile.Water && this.hasWalkableNeighbor(x, y)) {
+        } else if (what === 'fish' && (w.tiles[i] === Tile.Water || w.tiles[i] === Tile.Shallow) && this.hasWalkableNeighbor(x, y)) {
           w.designation[i] = 3;
           n++;
         } else if (what === 'cancel') {
@@ -441,10 +456,11 @@ export class Game {
   demolish(i: number): boolean {
     const w = this.world;
     const kind = w.structure[i];
-    if (!kind) return false;
+    if (!kind || kind === MINE_ENTRANCE || kind === STAIRS) return false;
     w.structure[i] = 0;
     this.structHp.delete(i);
     this.bills.delete(i);
+    this.bedOwner.delete(i);
     const cost = STRUCTS[kind].cost;
     for (const t of Object.keys(cost)) this.placeItem(t, cost[t]!, i % w.width, Math.floor(i / w.width));
     this.refreshCache();
@@ -473,7 +489,7 @@ export class Game {
     this.refreshCache();
   }
 
-  paintZone(what: 'stock' | 'farm' | 'erase', crop: number, rect: Rect): number {
+  paintZone(what: 'stock' | 'farm' | 'forest' | 'erase', crop: number, rect: Rect): number {
     const r = this.normalize(rect);
     const w = this.world;
     let n = 0;
@@ -489,7 +505,9 @@ export class Game {
           w.growth[i] = 0;
           continue;
         }
-        if (t === Tile.Water || t === Tile.Stone || w.trees[i] || w.structure[i]) continue;
+        if (t === Tile.Water || t === Tile.Shallow || t === Tile.Stone || w.trees[i] || w.structure[i]) continue;
+        if (what !== 'stock' && (t === Tile.Sand || t === Tile.Cave)) continue; // só solo fértil
+        if (what === 'forest') crop = FOREST_CROP;
         if (what === 'stock') {
           w.zone[i] = 1;
           w.zoneCrop[i] = 0;
@@ -522,7 +540,7 @@ export class Game {
    * Cria projetos de construção (estruturas ou pisos). Os materiais não são gastos
    * na hora: colonos precisam levá-los até a obra. Só aceita com material livre.
    */
-  placeBlueprint(kind: number, rect: Rect): { placed: number; lacking: boolean } {
+  placeBlueprint(kind: number, rect: Rect): { placed: number; lacking: boolean; reason?: string } {
     const r = this.normalize(rect);
     const w = this.world;
     const def = buildable(kind);
@@ -530,15 +548,29 @@ export class Game {
     const types = Object.keys(def.cost);
     let placed = 0;
     let lacking = false;
+    let reason: string | undefined;
     for (let y = r.y0; y <= r.y1 && !lacking; y++) {
       for (let x = r.x0; x <= r.x1; x++) {
         const i = w.index(x, y);
         if (this.blueprints.has(i)) continue;
         if (isFloor) {
           const t = w.tiles[i];
-          if (t === Tile.Water || t === Tile.Stone || w.trees[i] || w.floor[i] === kind - FLOOR_BASE) continue;
-        } else if (!w.isWalkable(x, y) || w.structure[i] || w.crop[i] || w.zone[i] === 2 || this.items.has(i)) {
+          if (t === Tile.Water || t === Tile.Shallow || t === Tile.Stone || w.trees[i] || w.floor[i] === kind - FLOOR_BASE) continue;
+        } else if (!w.isWalkable(x, y) || w.tiles[i] === Tile.Shallow || w.structure[i] || w.crop[i] || w.zone[i] === 2 || this.items.has(i)) {
           continue;
+        }
+        if (kind === MINE_ENTRANCE) {
+          if (this.mineBuilt || [...this.blueprints.values()].some((b) => b.kind === MINE_ENTRANCE)) {
+            reason = 'Já existe uma mina';
+            continue;
+          }
+          const nearStone = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(
+            ([dx, dy]) => w.inBounds(x + dx, y + dy) && w.tiles[w.index(x + dx, y + dy)] === Tile.Stone && !w.inCave(x + dx),
+          );
+          if (w.inCave(x) || !nearStone) {
+            reason = 'Construa a entrada colada em uma montanha';
+            continue;
+          }
         }
         if (types.some((t) => this.countItem(t) - this.outstanding(t) < def.cost[t]!)) {
           lacking = true;
@@ -553,9 +585,11 @@ export class Game {
           incoming: {},
         });
         placed++;
+        if (kind === MINE_ENTRANCE) break;
       }
+      if (kind === MINE_ENTRANCE && placed) break;
     }
-    return { placed, lacking };
+    return { placed, lacking, ...(placed === 0 && reason ? { reason } : {}) };
   }
 
   // ---- produções (bills)
@@ -646,6 +680,7 @@ export class Game {
     for (const e of [...this.enemies]) updateEnemy(this, e);
     if (this.tick % TICKS_PER_MONTH === 0) this.monthly();
     if (this.tick % 20 === 0) this.checkMission();
+    if (this.tick % Math.floor(DAY_TICKS * 1.5) === 0) this.respawnMonsters();
     if (this.tick >= this.nextRaid) {
       spawnRaid(this);
       this.nextRaid = this.tick + DAY_TICKS * 3 + this.rng.int(DAY_TICKS * 2);
@@ -703,11 +738,22 @@ export class Game {
       else if (z === 2) {
         const cr = w.crop[i];
         if (cr === 0) {
-          if (planting && w.zoneCrop[i] > 0) c.sow.push(i);
+          if (planting && w.zoneCrop[i] > 0 && !w.trees[i]) c.sow.push(i);
         } else {
           const need = CROPS[cr].grow;
           if (grow && growing && w.growth[i] < need) w.growth[i] = Math.min(need, w.growth[i] + 10);
-          if (w.growth[i] >= need) c.harvest.push(i);
+          if (w.growth[i] >= need) {
+            if (cr === FOREST_CROP) {
+              // A muda virou árvore: marcada para cortar, e a zona replanta depois.
+              w.trees[i] = 1 + ((i * 7 + 3) % 3);
+              w.crop[i] = 0;
+              w.growth[i] = 0;
+              w.designation[i] = 1;
+              c.chop.push(i);
+            } else {
+              c.harvest.push(i);
+            }
+          }
         }
       }
       const s = w.structure[i];
@@ -719,6 +765,83 @@ export class Game {
         if (s === TABLE_ID) c.table.push(i);
       }
     }
+    this.computeRooms();
+  }
+
+  /**
+   * Cada cama com dono que está num cômodo fechado (paredes/portas, até 90 tiles)
+   * faz daquele cômodo o quarto privativo do dono.
+   */
+  private computeRooms(): void {
+    const w = this.world;
+    this.roomOwner.fill(-1);
+    for (const [bed, owner] of this.bedOwner) {
+      const def = w.structure[bed] ? STRUCTS[w.structure[bed]] : undefined;
+      if (!def?.comfort) continue;
+      const seen = new Set<number>([bed]);
+      const queue = [bed];
+      let open = false;
+      while (queue.length && !open) {
+        const cur = queue.pop()!;
+        const x = cur % w.width;
+        const y = Math.floor(cur / w.width);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (!w.inBounds(nx, ny) || w.inCave(nx) !== w.inCave(x)) {
+            open = true;
+            break;
+          }
+          const ni = w.index(nx, ny);
+          if (seen.has(ni)) continue;
+          const t = w.tiles[ni];
+          const st = w.structure[ni];
+          // Paredes, portas, água, pedra e árvores fecham o cômodo.
+          if (t === Tile.Water || t === Tile.Stone || w.trees[ni] || BLOCKS[st] || st === 7 || st === 8) continue;
+          seen.add(ni);
+          queue.push(ni);
+          if (seen.size > 90) {
+            open = true;
+            break;
+          }
+        }
+      }
+      if (open) continue;
+      for (const i of seen) if (this.roomOwner[i] < 0) this.roomOwner[i] = owner;
+    }
+  }
+
+  /** Este tile é o quarto de outro colono? */
+  inForeignRoom(c: Colonist, idx: number): boolean {
+    const o = this.roomOwner[idx];
+    return o >= 0 && o !== c.id;
+  }
+
+  /** Dá a cama a um colono (ou a libera com `null`). */
+  assignBed(bedIdx: number, colonistId: number | null): void {
+    const w = this.world;
+    if (!w.structure[bedIdx] || !STRUCTS[w.structure[bedIdx]].comfort) return;
+    const prevOwner = this.bedOwner.get(bedIdx);
+    if (colonistId === null) {
+      if (prevOwner !== undefined) {
+        const pc = this.colonists.find((k) => k.id === prevOwner);
+        if (pc) pc.bed = -1;
+        this.bedOwner.delete(bedIdx);
+        this.refreshCache();
+      }
+      return;
+    }
+    const c = this.colonists.find((k) => k.id === colonistId);
+    if (!c || prevOwner === colonistId) return;
+    if (c.bed >= 0 && c.bed !== bedIdx) this.bedOwner.delete(c.bed);
+    if (prevOwner !== undefined) {
+      const pc = this.colonists.find((k) => k.id === prevOwner);
+      if (pc) pc.bed = -1;
+    }
+    this.bedOwner.set(bedIdx, c.id);
+    c.bed = bedIdx;
+    this.log(`${c.name} agora tem a própria cama.`, 'info');
+    this.refreshCache();
   }
 
   // ---------------------------------------------------------------- colonos
@@ -799,7 +922,7 @@ export class Game {
     if (c.energy <= 0 && !sleeping && !nearestEnemy(this, c.x, c.y, 6)) {
       if (c.task) this.abortTask(c);
       c.cmds = [];
-      this.startSleep(c, 10);
+      this.startSleep(c, 90);
     }
 
     c.fighting = false;
@@ -851,6 +974,7 @@ export class Game {
     if (c.carrying) this.placeItem(c.carrying.type, c.carrying.count, c.x, c.y, c.carrying.dur);
     for (const g of Object.values(c.equip)) if (g) this.placeItem(g.type, 1, c.x, c.y, g.dur);
     this.emit({ k: 'death', x: c.x + 0.5, y: c.y, foe: false });
+    if (c.bed >= 0) this.bedOwner.delete(c.bed);
     this.colonists = this.colonists.filter((k) => k !== c);
     this.stats.deaths++;
     this.log(`${c.name} morreu ${cause}.`, 'bad');
@@ -905,11 +1029,13 @@ export class Game {
     const nx = next % w.width;
     const ny = Math.floor(next / w.width);
     if (!w.isWalkable(nx, ny)) return false;
-    if (nx !== c.x) c.facing = nx > c.x ? 1 : -1;
+    const teleport = Math.abs(nx - c.x) + Math.abs(ny - c.y) > 1;
+    if (nx !== c.x && !teleport) c.facing = nx > c.x ? 1 : -1;
     const f = w.floor[next];
-    c.stepSpeed = walkSpeed(c, f ? FLOORS[f].speed ?? 1 : 1);
-    c.fx = c.x;
-    c.fy = c.y;
+    const terrain = w.tiles[next] === Tile.Shallow ? 0.6 : w.tiles[next] === Tile.Sand ? 0.92 : 1;
+    c.stepSpeed = walkSpeed(c, (f ? FLOORS[f].speed ?? 1 : 1) * terrain);
+    c.fx = teleport ? nx : c.x;
+    c.fy = teleport ? ny : c.y;
     c.x = nx;
     c.y = ny;
     c.t = 0;
@@ -980,7 +1106,7 @@ export class Game {
     const w = this.world;
     const scored: Array<[number, number]> = [];
     for (const i of list) {
-      if (this.claims.has(`${kind}:${i}`) || this.isUnreachable(kind, i)) continue;
+      if (this.claims.has(`${kind}:${i}`) || this.isUnreachable(kind, i) || this.inForeignRoom(c, i)) continue;
       scored.push([manhattan(c.x, c.y, i % w.width, Math.floor(i / w.width)), i]);
     }
     scored.sort((a, b) => a[0] - b[0]);
@@ -1053,7 +1179,7 @@ export class Game {
     let bestScore = -Infinity;
     for (const [i, it] of this.items) {
       const d = ITEMS[it.type];
-      if (this.claims.has(`item:${i}`) || this.isUnreachable('eat', i)) continue;
+      if (this.claims.has(`item:${i}`) || this.isUnreachable('eat', i) || this.inForeignRoom(c, i)) continue;
       let value = 0;
       if (need === 'hunger') value = d.food ?? 0;
       else if (need === 'energy') value = d.energy ?? 0;
@@ -1094,15 +1220,31 @@ export class Game {
 
   // ---- sono
 
-  /** Dorme na cama livre mais próxima (até `maxDist` tiles) ou no chão. */
+  /**
+   * Vai até a própria cama (ou a mais próxima sem dono) e dorme nela, mesmo exausto;
+   * só dorme no chão se não existir cama alcançável. Dormir numa cama faz dela a cama do colono.
+   */
   startSleep(c: Colonist, maxDist: number, bedIdx = -1): boolean {
     const w = this.world;
-    const beds = bedIdx >= 0 ? [bedIdx] : this.nearest(c, 'bed', this.cache.bed);
-    for (const i of beds) {
+    const free = (i: number): boolean => {
+      const owner = this.bedOwner.get(i);
+      const claimed = this.claims.get(`bed:${i}`);
+      return !!w.structure[i] && (owner === undefined || owner === c.id) && (claimed === undefined || claimed === c.id);
+    };
+    const candidates: number[] = [];
+    if (bedIdx >= 0) candidates.push(bedIdx);
+    else {
+      if (c.bed >= 0 && free(c.bed)) candidates.push(c.bed);
+      const others = this.cache.bed
+        .filter((i) => i !== c.bed && free(i) && !this.isUnreachable('bed', i) && !this.inForeignRoom(c, i))
+        .sort((a, b) => manhattan(c.x, c.y, a % w.width, Math.floor(a / w.width)) - manhattan(c.x, c.y, b % w.width, Math.floor(b / w.width)));
+      candidates.push(...others.slice(0, 4));
+    }
+    for (const i of candidates) {
       const tx = i % w.width;
       const ty = Math.floor(i / w.width);
-      if (manhattan(c.x, c.y, tx, ty) > maxDist) continue;
-      const path = findPath(w, c.x, c.y, tx, ty);
+      if (manhattan(c.x, c.y, tx, ty) > maxDist && !(w.inCave(tx) !== w.inCave(c.x))) continue;
+      const path = findPath(w, c.x, c.y, tx, ty, 9000);
       if (!path) {
         this.markUnreachable('bed', i);
         continue;
@@ -1517,8 +1659,10 @@ export class Game {
         this.finishTask(c);
         c.idle = 20;
         return;
-      case 'guard':
       case 'sleep':
+        if (task.dest >= 0) this.assignBed(task.dest, c.id);
+        break;
+      case 'guard':
       case 'chatwait':
         break;
     }
@@ -1623,17 +1767,18 @@ export class Game {
     switch (task.kind) {
       case 'chop':
         if (w.trees[i]) {
+          const variant = w.trees[i];
           w.trees[i] = 0;
           w.designation[i] = 0;
           this.workDone.delete(i);
-          this.emit({ k: 'break', x: task.tx + 0.5, y: task.ty + 1, mat: 'wood', dir: c.facing });
+          this.emit({ k: 'break', x: task.tx + 0.5, y: task.ty + 1, mat: 'wood', dir: c.facing, variant });
           this.produce('wood', 5, task.tx, task.ty);
         }
         break;
       case 'mine':
         if (w.tiles[i] === Tile.Stone) {
           const ore = w.ore[i];
-          w.tiles[i] = Tile.Dirt;
+          w.tiles[i] = w.inCave(task.tx) ? Tile.Cave : Tile.Dirt;
           w.designation[i] = 0;
           w.ore[i] = 0;
           this.workDone.delete(i);
@@ -1642,6 +1787,7 @@ export class Game {
           this.produce('stone', 3, task.tx, task.ty);
           if (ore === 1) this.produce('ore', 2, task.tx, task.ty);
           else if (ore === 2) this.produce('coal', 2, task.tx, task.ty);
+          else if (ore === 3) this.produce('gem', 1 + this.rng.int(2), task.tx, task.ty);
         }
         break;
       case 'fish':
@@ -1673,6 +1819,7 @@ export class Game {
             this.structHp.delete(i);
           }
           this.blueprints.delete(i);
+          if (bp.kind === MINE_ENTRANCE) this.openMine(i);
           this.emit({ k: 'built', x: task.tx + 0.5, y: task.ty + 0.5 });
           this.say(c, '👍', 40);
         }
@@ -1717,12 +1864,89 @@ export class Game {
     if (it.count <= 0) this.items.delete(i);
   }
 
+  // ---------------------------------------------------------------- mina e subsolo
+
+  /** Liga a entrada recém-construída à escada do subsolo. */
+  private openMine(entrance: number): void {
+    const stairs = this.world.index(STAIRS_X, STAIRS_Y);
+    this.world.portals.set(entrance, stairs);
+    this.world.portals.set(stairs, entrance);
+    this.mineBuilt = true;
+    this.log('A mina foi aberta! O subsolo tem cavernas, minérios, cristais... e criaturas.', 'good');
+  }
+
+  /** Tiles de caverna com pelo menos `minDist` da escada. */
+  private caveFloor(minDist: number): number[] {
+    const w = this.world;
+    const out: number[] = [];
+    for (let y = 0; y < w.height; y++) {
+      for (let x = SURFACE_W; x < w.width; x++) {
+        if (w.tiles[w.index(x, y)] !== Tile.Cave) continue;
+        if (manhattan(x, y, STAIRS_X, STAIRS_Y) >= minDist) out.push(w.index(x, y));
+      }
+    }
+    return out;
+  }
+
+  private pickCaveMonster(): EnemyKind {
+    const r = this.rng.next();
+    return r < 0.4 ? 'spider' : r < 0.7 ? 'bat' : 'goblin';
+  }
+
+  /** Monstros e tesouros espalhados pelo subsolo (ficam parados até alguém chegar perto). */
+  private populateCaves(): void {
+    const w = this.world;
+    const cells = this.caveFloor(18);
+    if (!cells.length) return;
+    const pick = (): number => cells[this.rng.int(cells.length)];
+    for (let k = 0; k < 18; k++) {
+      const i = pick();
+      this.spawnEnemy(i % w.width, Math.floor(i / w.width), this.pickCaveMonster());
+    }
+    // Um golem de pedra no ponto mais fundo.
+    let deepest = cells[0];
+    for (const i of cells) if (Math.floor(i / w.width) > Math.floor(deepest / w.width)) deepest = i;
+    this.spawnEnemy(deepest % w.width, Math.floor(deepest / w.width), 'golem');
+    const loot: Array<[ItemType, number]> = [
+      ['gem', 3],
+      ['ingot', 6],
+      ['coal', 8],
+      ['iron_armor', 1],
+      ['sword', 1],
+      ['iron_helmet', 1],
+      ['iron_shield', 1],
+      ['steel', 2],
+      ['bow', 1],
+      ['arrow', 14],
+      ['iron_pickaxe', 1],
+      ['gem', 4],
+    ];
+    for (const [type, n] of loot) {
+      const i = pick();
+      this.placeItem(type, n, i % w.width, Math.floor(i / w.width));
+    }
+  }
+
+  /** Com a mina aberta, novos monstros surgem de tempos em tempos. */
+  private respawnMonsters(): void {
+    if (!this.mineBuilt) return;
+    const w = this.world;
+    const monsters = this.enemies.filter((e) => e.cave).length;
+    if (monsters >= 10) return;
+    const cells = this.caveFloor(24).filter((i) => !this.colonists.some((c) => manhattan(c.x, c.y, i % w.width, Math.floor(i / w.width)) < 14));
+    for (let k = 0; k < 3 && cells.length; k++) {
+      const i = cells[this.rng.int(cells.length)];
+      this.spawnEnemy(i % w.width, Math.floor(i / w.width), this.pickCaveMonster());
+    }
+    this.log('Ouve-se ruídos vindos do subsolo…', 'info');
+  }
+
   // ---------------------------------------------------------------- save / load
 
   snapshot(): Snapshot {
     const w = this.world;
     return {
-      v: 3,
+      v: 4,
       seed: this.seed,
       tick: this.tick,
       speed: this.speed,
@@ -1747,6 +1971,8 @@ export class Game {
       ]),
       bills: [...this.bills].map(([i, list]) => [i, list.map((b) => ({ ...b }))]),
       structHp: [...this.structHp],
+      beds: [...this.bedOwner],
+      mineBuilt: this.mineBuilt,
       workDone: [...this.workDone],
       colonists: this.colonists.map((c) => this.cloneColonist(c, true)),
       enemies: this.enemies.map((e) => ({ ...e, path: [], t: 1, fx: e.x, fy: e.y })),
@@ -1797,6 +2023,16 @@ export class Game {
     );
     this.bills = new Map(s.bills.map(([i, list]) => [i, list.map((b) => ({ ...b }))]));
     this.structHp = new Map(s.structHp);
+    this.bedOwner = new Map(s.beds);
+    this.mineBuilt = s.mineBuilt;
+    if (this.mineBuilt) {
+      const entrance = w.structure.indexOf(MINE_ENTRANCE);
+      const stairs = w.structure.indexOf(STAIRS);
+      if (entrance >= 0 && stairs >= 0) {
+        w.portals.set(entrance, stairs);
+        w.portals.set(stairs, entrance);
+      }
+    }
     this.workDone = new Map(s.workDone);
     this.colonists = s.colonists.map((c) => this.cloneColonist(c, false));
     this.enemies = s.enemies.map((e) => ({ ...e }));

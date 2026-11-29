@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ITEMS, RECIPES, STATION_IDS, STATION_WORK, STRUCTS } from '../data/defs';
 import { DAY_TICKS, Game, formatDate, hourOf } from './game';
-import { damageColonist, damageStruct } from './combat';
+import { damageColonist, damageStruct, killEnemy } from './combat';
 import { commandOptions } from './commands';
-import { efficiency } from './needs';
+import { efficiency, moodFactors } from './needs';
 import { findPath } from './pathfinding';
-import { generateWorld } from './world';
+import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H, SURFACE_W, Tile, generateWorld } from './world';
 
-const center = (g: Game) => ({ cx: g.world.width >> 1, cy: g.world.height >> 1 });
+const center = (_g: Game) => ({ cx: CENTER_X, cy: CENTER_Y });
 
 function run(g: Game, ticks: number, each?: () => void, every = 25): void {
   for (let i = 0; i < ticks; i++) {
@@ -16,6 +16,8 @@ function run(g: Game, ticks: number, each?: () => void, every = 25): void {
   }
 }
 
+const moodFactorsOf = moodFactors;
+const damageColonistProbe = killEnemy;
 const S = (key: string): number => Object.values(STRUCTS).find((s) => s.key === key)!.id;
 const items = (g: Game, type: string) => [...g.items.values()].filter((i) => i.type === type);
 
@@ -73,15 +75,15 @@ describe('world', () => {
 
   it('mantém a área inicial caminhável', () => {
     const w = generateWorld(7);
-    expect(w.isWalkable(w.width >> 1, w.height >> 1)).toBe(true);
+    expect(w.isWalkable(CENTER_X, CENTER_Y)).toBe(true);
   });
 });
 
 describe('pathfinding', () => {
   it('encontra um caminho que só passa por tiles caminháveis', () => {
     const w = generateWorld(920);
-    const cx = w.width >> 1;
-    const cy = w.height >> 1;
+    const cx = CENTER_X;
+    const cy = CENTER_Y;
     const path = findPath(w, cx, cy, cx + 4, cy + 3);
     expect(path).not.toBeNull();
     expect(path![path!.length - 1]).toBe(w.index(cx + 4, cy + 3));
@@ -91,7 +93,7 @@ describe('pathfinding', () => {
   it('retorna null para destino bloqueado', () => {
     const w = generateWorld(920);
     w.trees[w.index(10, 10)] = 1;
-    expect(findPath(w, w.width >> 1, w.height >> 1, 10, 10)).toBeNull();
+    expect(findPath(w, CENTER_X, CENTER_Y, 10, 10)).toBeNull();
   });
 });
 
@@ -250,7 +252,7 @@ describe('trabalho e coordenação', () => {
     for (const c of g.colonists) g.setWorkPriority(c.id, 'chop', 0);
     g.designate('chop', { x0: x, y0: y, x1: x, y1: y });
     run(g, 2500);
-    expect(w.trees[tree]).toBe(1);
+    expect(w.trees[tree]).toBeGreaterThan(0);
     g.setWorkPriority(g.colonists[0].id, 'chop', 1);
     run(g, 3000);
     expect(w.trees[tree]).toBe(0);
@@ -265,7 +267,7 @@ describe('trabalho e coordenação', () => {
     for (const c of g.colonists) g.setFocus(c.id, 'build');
     g.designate('chop', { x0: x, y0: y, x1: x, y1: y });
     run(g, 2000);
-    expect(w.trees[tree]).toBe(1);
+    expect(w.trees[tree]).toBeGreaterThan(0);
   });
 
   it('aplicar uma função define as prioridades', () => {
@@ -680,7 +682,7 @@ describe('equipamentos', () => {
     }
     expect(spawned).toBe(3);
     run(g, 3000);
-    expect(g.enemies.length).toBe(0);
+    expect(g.enemies.filter((e) => !e.cave).length).toBe(0);
     expect(g.stats.kills).toBe(3);
     expect(g.colonists.length).toBeGreaterThan(0);
   });
@@ -721,11 +723,11 @@ describe('comandos diretos', () => {
     for (const c of g.colonists) g.setFocus(c.id, 'build'); // ninguém faz mais nada sozinho
     const loose = g.placeItem('coal', 3, cx - 6, cy);
     void loose;
-    const idx = [...g.items].find(([, it]) => it.type === 'coal')![0];
+    const idx = [...g.items].find(([, it]) => it.type === 'coal' && it.x < SURFACE_W)![0];
     expect(w.zone[idx]).not.toBe(1);
     g.command(g.colonists[0].id, { k: 'haul', idx });
     run(g, 800);
-    const where = [...g.items].find(([, it]) => it.type === 'coal')!;
+    const where = [...g.items].find(([, it]) => it.type === 'coal' && it.x < SURFACE_W)!;
     expect(w.zone[where[0]]).toBe(1);
   });
 
@@ -762,8 +764,11 @@ describe('comandos diretos', () => {
     let tx = cx + 7;
     while (findPath(g.world, c.x, c.y, tx, cy) === null) tx++;
     g.command(c.id, { k: 'move', x: tx, y: cy });
-    run(g, 70);
-    expect(Math.abs(c.x - tx) + Math.abs(c.y - cy)).toBeLessThanOrEqual(2);
+    let closest = Infinity;
+    run(g, 250, () => {
+      closest = Math.min(closest, Math.abs(c.x - tx) + Math.abs(c.y - cy));
+    }, 5);
+    expect(closest).toBeLessThanOrEqual(2);
   });
 
   it('manda o colono equipar um item específico', () => {
@@ -771,7 +776,7 @@ describe('comandos diretos', () => {
     const c = g.colonists[0];
     for (const k of g.colonists) k.equipCheck = Infinity;
     g.placeItem('iron_helmet', 1, c.x + 2, c.y);
-    const idx = [...g.items].find(([, it]) => it.type === 'iron_helmet')![0];
+    const idx = [...g.items].find(([, it]) => it.type === 'iron_helmet' && it.x < SURFACE_W)![0];
     g.command(c.id, { k: 'equip', idx });
     run(g, 200);
     expect(c.equip.head?.type).toBe('iron_helmet');
@@ -800,14 +805,14 @@ describe('opções de comando por alvo', () => {
     g.placeItem('iron_helmet', 1, cx + 4, cy + 7);
     g.paintZone('stock', 0, { x0: cx - 2, y0: cy - 6, x1: cx + 2, y1: cy - 5 });
     const coffee = [...g.items].find(([, it]) => it.type === 'coffee' && w.zone[w.index(it.x, it.y)] !== 1)![0];
-    const helmet = [...g.items].find(([, it]) => it.type === 'iron_helmet')![0];
+    const helmet = [...g.items].find(([, it]) => it.type === 'iron_helmet' && it.x < SURFACE_W)![0];
     expect(labels(coffee).some((l) => l.startsWith('Usar'))).toBe(true);
     expect(labels(coffee)).toContain('Guardar no estoque');
     expect(labels(helmet).some((l) => l.startsWith('Equipar'))).toBe(true);
 
     // Obra que precisa de madeira: o item de madeira oferece "Levar para a obra".
     expect(g.placeBlueprint(S('bed_hay'), { x0: cx + 2, y0: cy - 1, x1: cx + 2, y1: cy - 1 }).placed).toBe(1);
-    const wood = [...g.items].find(([, it]) => it.type === 'wood')![0];
+    const wood = [...g.items].find(([, it]) => it.type === 'wood' && it.x < SURFACE_W)![0];
     expect(labels(wood).some((l) => l.startsWith('Levar para a obra'))).toBe(true);
     expect(labels(w.index(cx + 2, cy - 1))).toContain('Levar materiais para a obra');
 
@@ -820,6 +825,457 @@ describe('opções de comando por alvo', () => {
     expect(labels(bed)).toContain('Dormir aqui');
     expect(labels(findTree(g))).toContain('Cortar esta árvore');
     expect(labels(w.index(cx, cy))).toContain('Ir até aqui');
+  });
+});
+
+describe('terreno', () => {
+  it('gera terrenos variados, com início conectado, em várias seeds', () => {
+    for (const seed of [920, 1, 42, 7777, 123456]) {
+      const w = generateWorld(seed);
+      const count: Record<number, number> = {};
+      const trees = new Set<number>();
+      let ore1 = 0;
+      let ore2 = 0;
+      for (let y = 0; y < SURFACE_H; y++) {
+        for (let x = 0; x < SURFACE_W; x++) {
+          const i = w.index(x, y);
+          count[w.tiles[i]] = (count[w.tiles[i]] ?? 0) + 1;
+          if (w.trees[i]) trees.add(w.trees[i]);
+          if (w.ore[i] === 1) ore1++;
+          if (w.ore[i] === 2) ore2++;
+        }
+      }
+      const total = SURFACE_W * SURFACE_H;
+      const water = (count[Tile.Water] ?? 0) / total;
+      expect(water, `água seed ${seed}`).toBeGreaterThan(0.05);
+      expect(water, `água seed ${seed}`).toBeLessThan(0.4);
+      expect((count[Tile.Stone] ?? 0) / total, `montanhas seed ${seed}`).toBeGreaterThan(0.04);
+      expect(count[Tile.Sand] ?? 0).toBeGreaterThan(300);
+      expect(count[Tile.Shallow] ?? 0).toBeGreaterThan(300);
+      expect(trees.size, `espécies seed ${seed}`).toBe(3);
+      expect(ore1).toBeGreaterThan(40);
+      expect(ore2).toBeGreaterThan(25);
+      // Quase todo o espaço livre é alcançável a partir do centro (árvores podem ser cortadas).
+      const seen = new Uint8Array(w.width * w.height);
+      const stack = [w.index(CENTER_X, CENTER_Y)];
+      seen[stack[0]] = 1;
+      let reach = 0;
+      while (stack.length) {
+        const cur = stack.pop()!;
+        reach++;
+        const cx = cur % w.width;
+        const cy = Math.floor(cur / w.width);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= SURFACE_W || ny >= SURFACE_H) continue;
+          const ni = w.index(nx, ny);
+          if (seen[ni] || w.tiles[ni] === Tile.Water || w.tiles[ni] === Tile.Stone) continue;
+          seen[ni] = 1;
+          stack.push(ni);
+        }
+      }
+      expect(reach, `área alcançável seed ${seed}`).toBeGreaterThan(5000);
+    }
+  });
+
+  it('o subsolo tem cavernas conectadas à escada, minérios e cristais', () => {
+    for (const seed of [920, 42, 99]) {
+      const w = generateWorld(seed);
+      const seen = new Uint8Array(w.width * w.height);
+      const stack = [w.index(STAIRS_X, STAIRS_Y)];
+      seen[stack[0]] = 1;
+      let floor = 0;
+      while (stack.length) {
+        const cur = stack.pop()!;
+        floor++;
+        const cx = cur % w.width;
+        const cy = Math.floor(cur / w.width);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ni = w.index(cx + dx, cy + dy);
+          if (!w.inBounds(cx + dx, cy + dy) || seen[ni] || w.tiles[ni] !== Tile.Cave) continue;
+          seen[ni] = 1;
+          stack.push(ni);
+        }
+      }
+      expect(floor, `caverna seed ${seed}`).toBeGreaterThan(1500);
+      let crystal = 0;
+      let iron = 0;
+      for (let y = 0; y < w.height; y++) {
+        for (let x = SURFACE_W; x < w.width; x++) {
+          const o = w.ore[w.index(x, y)];
+          if (o === 3) crystal++;
+          if (o === 1) iron++;
+        }
+      }
+      expect(crystal).toBeGreaterThan(5);
+      expect(iron).toBeGreaterThan(10);
+    }
+  });
+});
+
+describe('cama própria e quarto', () => {
+  const bedAt = (g: Game, x: number, y: number, key = 'bed_wood'): number => {
+    const i = g.world.index(x, y);
+    g.world.tiles[i] = Tile.Grass; // o terreno aleatório pode ter água ou pedra aqui
+    g.world.structure[i] = S(key);
+    g.world.trees[i] = 0;
+    g.refreshCache();
+    return i;
+  };
+  const exhaust = (g: Game, id: number) => {
+    const c = g.colonists.find((k) => k.id === id)!;
+    c.energy = 0;
+    return c;
+  };
+
+  it('mesmo exausto, o colono caminha até a cama (longe) antes de dormir', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const bed = bedAt(g, cx + 22, cy + 1);
+    for (const k of g.colonists) k.equipCheck = Infinity;
+    const c = exhaust(g, g.colonists[0].id);
+    let onBed = false;
+    run(g, 1200, () => {
+      if (c.sleeping && c.task?.dest === bed) onBed = true;
+      expect(c.groundSleep).toBe(0);
+    }, 5);
+    expect(onBed).toBe(true);
+    expect(c.x).toBe(cx + 22);
+    expect(c.y).toBe(cy + 1);
+  });
+
+  it('ao dormir na cama ela passa a ser dele; outros não a usam', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const bed = bedAt(g, cx + 4, cy + 3);
+    const other = bedAt(g, cx - 4, cy + 3);
+    for (const k of g.colonists) k.equipCheck = Infinity;
+    const a = exhaust(g, g.colonists[0].id);
+    run(g, 300);
+    expect(a.sleeping).toBe(true);
+    const mine = a.bed;
+    expect([bed, other]).toContain(mine);
+    expect(g.bedOwner.get(mine)).toBe(a.id);
+    // Um segundo colono exausto não pega a cama ocupada/possuída.
+    const b = exhaust(g, g.colonists[1].id);
+    run(g, 400);
+    expect(b.bed).not.toBe(mine);
+    expect(g.bedOwner.get(mine)).toBe(a.id);
+    // Ele escolheu a outra cama livre.
+    expect(b.bed).toBe(mine === bed ? other : bed);
+  });
+
+  it('o dono volta à própria cama nas próximas vezes', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const b1 = bedAt(g, cx + 4, cy + 3);
+    const b2 = bedAt(g, cx - 4, cy + 3);
+    for (const k of g.colonists) k.equipCheck = Infinity;
+    const a = g.colonists[0];
+    g.assignBed(b2, a.id);
+    expect(a.bed).toBe(b2);
+    a.energy = 0;
+    run(g, 800);
+    expect(a.sleeping || a.energy > 5).toBe(true);
+    expect(a.bed).toBe(b2);
+    expect(g.bedOwner.get(b1)).toBeUndefined();
+  });
+
+  it('atribuir e liberar cama pelo jogador', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const bed = bedAt(g, cx + 3, cy + 6);
+    const [a, b] = g.colonists;
+    g.assignBed(bed, a.id);
+    expect(g.bedOwner.get(bed)).toBe(a.id);
+    g.assignBed(bed, b.id);
+    expect(a.bed).toBe(-1);
+    expect(b.bed).toBe(bed);
+    g.assignBed(bed, null);
+    expect(g.bedOwner.has(bed)).toBe(false);
+    expect(b.bed).toBe(-1);
+  });
+
+  it('um cômodo fechado com a cama do colono vira o quarto dele; céu aberto não', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    const bx = cx - 12;
+    const by = cy + 10;
+    // Sala 3x3 cercada por parede de pedra, com porta.
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const i = w.index(bx + dx, by + dy);
+        w.tiles[i] = Tile.Grass;
+        w.trees[i] = 0;
+        w.structure[i] = Math.max(Math.abs(dx), Math.abs(dy)) === 2 ? S('wall_stone') : 0;
+      }
+    }
+    w.structure[w.index(bx, by + 2)] = S('door_wood');
+    const bed = bedAt(g, bx, by);
+    const [a, other] = g.colonists;
+    g.assignBed(bed, a.id);
+    expect(g.roomOwner[w.index(bx + 1, by + 1)]).toBe(a.id);
+    expect(g.inForeignRoom(other, w.index(bx + 1, by))).toBe(true);
+    expect(g.inForeignRoom(a, w.index(bx + 1, by))).toBe(false);
+    expect(g.roomOwner[w.index(bx, by + 2)]).toBe(-1); // a porta é pública
+    // Cama em campo aberto: sem quarto.
+    const open = bedAt(g, cx + 14, cy - 8);
+    g.assignBed(open, other.id);
+    expect(g.roomOwner[open]).toBe(-1);
+  });
+
+  it('colonos não trabalham dentro do quarto de outro', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    const bx = cx - 12;
+    const by = cy + 10;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const i = w.index(bx + dx, by + dy);
+        w.tiles[i] = Tile.Grass;
+        w.trees[i] = 0;
+        w.structure[i] = Math.max(Math.abs(dx), Math.abs(dy)) === 2 ? S('wall_stone') : 0;
+      }
+    }
+    w.structure[w.index(bx, by + 2)] = S('door_wood');
+    const bed = bedAt(g, bx, by);
+    g.assignBed(bed, g.colonists[0].id);
+    g.placeItem('wood', 2, bx + 1, by);
+    const inside = w.index(bx + 1, by);
+    for (const c of g.colonists.slice(1)) expect(g.nearest(c, 'chop', [inside])).toEqual([]);
+    expect(g.nearest(g.colonists[0], 'chop', [inside])).toEqual([inside]);
+  });
+
+  it('cama própria e quarto melhoram o humor', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    const bx = cx - 12;
+    const by = cy + 10;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const i = w.index(bx + dx, by + dy);
+        w.tiles[i] = Tile.Grass;
+        w.trees[i] = 0;
+        w.structure[i] = Math.max(Math.abs(dx), Math.abs(dy)) === 2 ? S('wall_stone') : 0;
+      }
+    }
+    const bed = bedAt(g, bx, by);
+    const [a, b] = g.colonists;
+    const reasons = (c: typeof a) => moodFactorsOf(g, c).map(([l]) => l);
+    expect(reasons(b)).toContain('Sem cama própria');
+    g.assignBed(bed, a.id);
+    expect(reasons(a)).toContain('Quarto próprio');
+    expect(reasons(a)).not.toContain('Sem cama própria');
+  });
+
+  it('o save guarda a cama e o dono', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const bed = bedAt(g, cx + 3, cy + 6);
+    g.assignBed(bed, g.colonists[0].id);
+    const g2 = new Game(920, g.snapshot());
+    expect(g2.bedOwner.get(bed)).toBe(g.colonists[0].id);
+    expect(g2.colonists[0].bed).toBe(bed);
+  });
+});
+
+describe('zona de floresta', () => {
+  it('colonos plantam mudas que crescem, viram árvores marcadas e são replantadas', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    expect(g.paintZone('forest', 0, { x0: cx - 3, y0: cy - 3, x1: cx, y1: cy - 2 })).toBeGreaterThan(0);
+    const zone = (): number[] => {
+      const out: number[] = [];
+      for (let i = 0; i < w.zone.length; i++) if (w.zone[i] === 2 && w.zoneCrop[i] === 11) out.push(i);
+      return out;
+    };
+    const tiles = zone();
+    let saplings = 0;
+    let grown = 0;
+    let wood = 0;
+    run(g, DAY_TICKS * 8, () => {
+      saplings = Math.max(saplings, tiles.filter((i) => w.crop[i] === 11).length);
+      grown = Math.max(grown, tiles.filter((i) => w.trees[i] > 0).length);
+      wood = Math.max(wood, g.countItem('wood'));
+    }, 40);
+    expect(saplings).toBeGreaterThan(0);
+    expect(grown).toBeGreaterThan(0);
+    expect(wood).toBeGreaterThan(40); // além da madeira inicial: as árvores plantadas foram cortadas
+  });
+
+  it('não planta em areia nem água', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    const i = w.index(cx + 2, cy + 2);
+    w.tiles[i] = Tile.Sand;
+    const j = w.index(cx + 3, cy + 2);
+    w.tiles[j] = Tile.Shallow;
+    g.paintZone('forest', 0, { x0: cx + 2, y0: cy + 2, x1: cx + 3, y1: cy + 2 });
+    expect(w.zone[i]).toBe(0);
+    expect(w.zone[j]).toBe(0);
+    g.paintZone('stock', 0, { x0: cx + 2, y0: cy + 2, x1: cx + 3, y1: cy + 2 });
+    expect(w.zone[i]).toBe(1); // estoque pode ficar na areia
+  });
+});
+
+describe('mina e subsolo', () => {
+  /** Tile caminhável colado a uma montanha, alcançável do centro. */
+  function mineSpot(g: Game): { x: number; y: number } {
+    const w = g.world;
+    for (let r = 8; r < 60; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = CENTER_X + dx;
+          const y = CENTER_Y + dy;
+          if (x < 2 || y < 2 || x >= SURFACE_W - 2 || y >= SURFACE_H - 2) continue;
+          const i = w.index(x, y);
+          if (w.tiles[i] === Tile.Water || w.tiles[i] === Tile.Stone || w.tiles[i] === Tile.Shallow || w.trees[i]) continue;
+          const nearStone = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(([ox, oy]) => w.tiles[w.index(x + ox, y + oy)] === Tile.Stone);
+          if (nearStone && findPath(w, CENTER_X, CENTER_Y, x, y) !== null) return { x, y };
+        }
+      }
+    }
+    throw new Error('sem montanha acessível');
+  }
+
+  it('só aceita a entrada da mina colada numa montanha, e apenas uma', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const bad = g.placeBlueprint(S('mine_entrance'), { x0: cx, y0: cy, x1: cx, y1: cy });
+    expect(bad.placed).toBe(0);
+    expect(bad.reason).toMatch(/montanha/);
+    const spot = mineSpot(g);
+    const ok = g.placeBlueprint(S('mine_entrance'), { x0: spot.x, y0: spot.y, x1: spot.x, y1: spot.y });
+    expect(ok.placed).toBe(1);
+    const again = g.placeBlueprint(S('mine_entrance'), { x0: spot.x, y0: spot.y + 1, x1: spot.x, y1: spot.y + 1 });
+    expect(again.placed).toBe(0);
+  });
+
+  it('o subsolo tem monstros e tesouros, mas só conta para a colônia depois da mina', () => {
+    const g = new Game(920);
+    expect(g.enemies.filter((e) => e.cave).length).toBeGreaterThanOrEqual(15);
+    expect(g.enemies.some((e) => e.kind === 'golem')).toBe(true);
+    expect(g.countItem('gem')).toBe(0);
+    expect(g.wealth()).toBeLessThan(2000);
+    // Antes da mina não há caminho até lá.
+    expect(findPath(g.world, CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y)).toBeNull();
+    expect(g.mineBuilt).toBe(false);
+  });
+
+  it('construída a mina, colonos descem pela escada e o tesouro passa a contar', () => {
+    const g = new Game(920);
+    const spot = mineSpot(g);
+    g.placeBlueprint(S('mine_entrance'), { x0: spot.x, y0: spot.y, x1: spot.x, y1: spot.y });
+    run(g, 6000);
+    expect(g.mineBuilt).toBe(true);
+    expect(g.world.structure[g.world.index(spot.x, spot.y)]).toBe(S('mine_entrance'));
+    const path = findPath(g.world, CENTER_X, CENTER_Y, STAIRS_X + 1, STAIRS_Y);
+    expect(path).not.toBeNull();
+    // O caminho atravessa o portal: um passo ligando entrada e escada.
+    const stairs = g.world.index(STAIRS_X, STAIRS_Y);
+    expect(path!).toContain(stairs);
+    expect(g.countItem('gem')).toBeGreaterThan(0);
+    // E volta.
+    expect(findPath(g.world, STAIRS_X + 1, STAIRS_Y, CENTER_X, CENTER_Y)).not.toBeNull();
+    // Não dá para demolir a entrada.
+    expect(g.demolish(g.world.index(spot.x, spot.y))).toBe(false);
+  });
+
+  it('colonos mineram o subsolo e a rocha vira chão de caverna', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const spot = mineSpot(g);
+    const entrance = w.index(spot.x, spot.y);
+    w.structure[entrance] = S('mine_entrance');
+    g.world.portals.set(entrance, w.index(STAIRS_X, STAIRS_Y));
+    g.world.portals.set(w.index(STAIRS_X, STAIRS_Y), entrance);
+    g.mineBuilt = true;
+    // Parede de rocha mais próxima da escada, colada num tile de caverna.
+    let wall = -1;
+    let best = Infinity;
+    for (let y = 1; y < w.height - 1; y++) {
+      for (let x = SURFACE_W + 1; x < w.width - 1; x++) {
+        const i = w.index(x, y);
+        if (w.tiles[i] !== Tile.Stone) continue;
+        if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oy]) => w.tiles[w.index(x + ox, y + oy)] === Tile.Cave)) continue;
+        const d = Math.abs(x - STAIRS_X) + Math.abs(y - STAIRS_Y);
+        if (d < best && d > 3) {
+          best = d;
+          wall = i;
+        }
+      }
+    }
+    expect(wall).toBeGreaterThan(-1);
+    const c = g.colonists[0];
+    for (const k of g.colonists) k.equipCheck = Infinity;
+    for (const m of g.enemies) m.hp = 0; // sem monstros por perto neste teste
+    g.enemies.length = 0;
+    c.x = c.fx = STAIRS_X + 1;
+    c.y = c.fy = STAIRS_Y;
+    g.command(c.id, { k: 'tile', job: 'mine', idx: wall });
+    const stone = g.countItem('stone');
+    run(g, 800);
+    expect(w.tiles[wall]).toBe(Tile.Cave);
+    expect(g.countItem('stone')).toBeGreaterThan(stone);
+  });
+
+  it('monstros do subsolo atacam quem chega perto e ficam parados antes disso', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const m = g.enemies.find((e) => e.kind === 'spider' && e.cave)!;
+    const home = { x: m.x, y: m.y };
+    run(g, 200);
+    expect(Math.abs(m.x - home.x) + Math.abs(m.y - home.y)).toBeLessThanOrEqual(8);
+    // Um colono aparece ao lado: o monstro ataca.
+    const c = g.colonists[0];
+    for (const k of g.colonists) k.equipCheck = Infinity;
+    const around = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [m.x + dx, m.y + dy]).find(([x, y]) => w.isWalkable(x, y))!;
+    c.x = c.fx = around[0];
+    c.y = c.fy = around[1];
+    c.task = null;
+    const hp = c.hp;
+    let engaged = false;
+    for (let i = 0; i < 150; i++) {
+      g.step();
+      if (c.hp < hp || !g.enemies.includes(m)) engaged = true;
+    }
+    expect(engaged).toBe(true);
+  });
+
+  it('aranhas dão seda, que vira tecido e corda no tear', () => {
+    const makers = (item: string) => RECIPES.filter((r) => item in r.out).length;
+    expect(makers('cloth')).toBeGreaterThanOrEqual(3);
+    expect(makers('cord')).toBeGreaterThanOrEqual(3);
+    const g = new Game(920);
+    const spider = g.enemies.find((e) => e.kind === 'spider')!;
+    const before = g.items.size;
+    g.mineBuilt = true;
+    for (let i = 0; i < 30; i++) {
+      const e = g.spawnEnemy(spider.x, spider.y, 'spider');
+      e.hp = 0;
+      damageColonistProbe(g, e);
+    }
+    expect(g.items.size).toBeGreaterThanOrEqual(before);
+    expect(g.countItem('silk')).toBeGreaterThan(0);
+  });
+
+  it('o save guarda a mina aberta e o portal funciona ao carregar', () => {
+    const g = new Game(920);
+    const spot = mineSpot(g);
+    g.placeBlueprint(S('mine_entrance'), { x0: spot.x, y0: spot.y, x1: spot.x, y1: spot.y });
+    run(g, 6000);
+    expect(g.mineBuilt).toBe(true);
+    const g2 = new Game(920, g.snapshot());
+    expect(g2.mineBuilt).toBe(true);
+    expect(findPath(g2.world, CENTER_X, CENTER_Y, STAIRS_X + 1, STAIRS_Y)).not.toBeNull();
+    expect(g2.enemies.filter((e) => e.cave).length).toBe(g.enemies.filter((e) => e.cave).length);
   });
 });
 

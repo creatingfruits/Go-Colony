@@ -110,6 +110,8 @@ export interface Colonist {
   energy: number;
   hp: number;
   mood: number;
+  /** Cama própria (índice do tile) ou -1. */
+  bed: number;
   squad: boolean;
   task: Task | null;
   carrying: { type: ItemType; count: number; dur?: number } | null;
@@ -138,7 +140,7 @@ export interface Colonist {
   cloth: number;
 }
 
-export type EnemyKind = 'raider' | 'archer' | 'brute';
+export type EnemyKind = 'raider' | 'archer' | 'brute' | 'spider' | 'bat' | 'goblin' | 'golem';
 
 export interface Enemy {
   id: number;
@@ -157,6 +159,10 @@ export interface Enemy {
   flash: number;
   /** Quantas tentativas seguidas de caminho falharam. */
   stuck: number;
+  /** Monstro do subsolo: não sai da caverna e só ataca quem chega perto. */
+  cave: boolean;
+  /** Tile de origem (monstros voltam para perto dele). */
+  home: number;
 }
 
 export interface GameEvent {
@@ -168,7 +174,7 @@ export interface GameEvent {
 /** Eventos visuais emitidos pela simulação e consumidos pelo renderer. */
 export type FxEvent =
   | { k: 'hit'; x: number; y: number; mat: 'wood' | 'stone' | 'plant' | 'build' | 'smelt' | 'water' }
-  | { k: 'break'; x: number; y: number; mat: 'wood' | 'stone'; dir: number }
+  | { k: 'break'; x: number; y: number; mat: 'wood' | 'stone'; dir: number; variant?: number }
   | { k: 'gain'; x: number; y: number; text: string; color: string }
   | { k: 'deliver'; x: number; y: number }
   | { k: 'built'; x: number; y: number }
@@ -191,7 +197,7 @@ export interface Stats {
 }
 
 export interface Snapshot {
-  v: 3;
+  v: 4;
   seed: number;
   tick: number;
   speed: number;
@@ -212,6 +218,8 @@ export interface Snapshot {
   blueprints: Array<[number, Blueprint]>;
   bills: Array<[number, Bill[]]>;
   structHp: Array<[number, number]>;
+  beds: Array<[number, number]>;
+  mineBuilt: boolean;
   workDone: Array<[number, number]>;
   colonists: Colonist[];
   enemies: Enemy[];

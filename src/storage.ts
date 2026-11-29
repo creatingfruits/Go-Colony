@@ -25,7 +25,7 @@ async function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
 export async function loadSave(): Promise<Snapshot | null> {
   try {
     const s = await tx<Snapshot | undefined>('readonly', (st) => st.get(KEY));
-    return s && s.v === 3 ? s : null;
+    return s && s.v === 4 ? s : null;
   } catch {
     return null;
   }
