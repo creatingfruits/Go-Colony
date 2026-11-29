@@ -1,6 +1,6 @@
 import type { ItemType } from './items';
 
-export type StructCat = 'wall' | 'furniture' | 'station' | 'deco' | 'mine';
+export type StructCat = 'wall' | 'furniture' | 'station' | 'deco' | 'mine' | 'defense';
 
 export interface Buildable {
   id: number;
@@ -74,6 +74,16 @@ add(b({ id: 34, key: 'scarecrow', name: 'Espantalho', cat: 'deco', cost: { wood:
 add(b({ id: 35, key: 'lamp_post', name: 'Poste de luz', cat: 'deco', cost: { plank: 1, coal: 1, ingot: 1 }, work: 25, blocks: false, beauty: 2, light: 7, c1: '#3a3a44', c2: '#ffd070' }));
 add(b({ id: 36, key: 'banner', name: 'Estandarte', cat: 'deco', cost: { cloth: 2, plank: 1 }, work: 15, blocks: false, beauty: 3, c1: '#b03a3a', c2: '#e8c060' }));
 
+// Defesa: inspirada em castelos (muralhas, portões, torres, balistas)
+add(b({ id: 70, key: 'palisade', name: 'Paliçada', cat: 'defense', cost: { wood: 2 }, work: 14, hp: 70, c1: '#a8743c', c2: '#7a5128' }));
+add(b({ id: 71, key: 'battlement', name: 'Muralha ameada', cat: 'defense', cost: { stone: 4 }, work: 40, hp: 300, c1: '#8e939c', c2: '#5b5f66' }));
+add(b({ id: 72, key: 'gate_wood', name: 'Portão de madeira', cat: 'defense', cost: { plank: 4, wood: 2 }, work: 35, hp: 220, c1: '#8a5a2c', c2: '#5a3a1c' }));
+add(b({ id: 73, key: 'gate_iron', name: 'Portão de ferro', cat: 'defense', cost: { ingot: 4, plank: 2 }, work: 55, hp: 560, c1: '#aab4bf', c2: '#4a5058' }));
+add(b({ id: 74, key: 'tower', name: 'Torre de vigia', cat: 'defense', cost: { stone: 16, plank: 6 }, work: 90, hp: 480, light: 5, c1: '#8e939c', c2: '#a8743c' }));
+add(b({ id: 75, key: 'guard_post', name: 'Posto avançado', cat: 'defense', cost: { plank: 6, stone: 4 }, work: 40, blocks: false, hp: 120, light: 6, beauty: 1, c1: '#a8743c', c2: '#c04a4a' }));
+add(b({ id: 76, key: 'spikes', name: 'Espinhos', cat: 'defense', cost: { wood: 3, stone: 1 }, work: 12, blocks: false, hp: 70, c1: '#7a5128', c2: '#c8ccd2' }));
+add(b({ id: 77, key: 'ballista', name: 'Balista', cat: 'defense', cost: { plank: 8, ingot: 3, cord: 4 }, work: 90, hp: 150, c1: '#a8743c', c2: '#aab4bf' }));
+
 // Mina: a entrada leva ao subsolo; a escada é criada junto com o mapa.
 add(b({ id: 60, key: 'mine_entrance', name: 'Entrada da mina', cat: 'mine', cost: { wood: 20, stone: 20 }, work: 140, blocks: false, hp: 300, light: 4, c1: '#5b5f66', c2: '#a8743c' }));
 add(b({ id: 61, key: 'stairs', name: 'Escada para a superfície', cat: 'mine', cost: {}, work: 1, blocks: false, hp: 9999, light: 4, hidden: true, c1: '#8a8f98', c2: '#5b5f66' }));
@@ -110,11 +120,19 @@ export const BLOCKS = new Uint8Array(256);
 export const BREAKABLE = new Uint8Array(256);
 for (const s of Object.values(STRUCTS)) {
   BLOCKS[s.id] = s.blocks ? 1 : 0;
-  BREAKABLE[s.id] = s.cat === 'wall' || s.cat === 'station' || s.cat === 'furniture' ? 1 : 0;
+  BREAKABLE[s.id] = s.cat === 'wall' || s.cat === 'station' || s.cat === 'furniture' || (s.cat === 'defense' && s.blocks) ? 1 : 0;
 }
-// Portas também podem ser quebradas.
-BREAKABLE[7] = 1;
-BREAKABLE[8] = 1;
+// Portas e portões: bloqueiam invasores (que precisam quebrá-los), mas colonos passam.
+export const GATES = new Uint8Array(256);
+for (const id of [7, 8, 72, 73]) {
+  GATES[id] = 1;
+  BLOCKS[id] = 1;
+  BREAKABLE[id] = 1;
+}
+export const TOWER_ID = 74;
+export const POST_ID = 75;
+export const SPIKES_ID = 76;
+export const BALLISTA_ID = 77;
 
 export const STRUCT_LIST: Buildable[] = Object.values(STRUCTS).filter((s) => !s.hidden);
 export const MINE_ENTRANCE = 60;
@@ -131,4 +149,5 @@ export const CAT_LABEL: Record<string, string> = {
   deco: 'Decoração',
   station: 'Bancadas',
   mine: 'Mina',
+  defense: 'Defesa',
 };

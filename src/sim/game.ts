@@ -41,13 +41,14 @@ import {
   skillLevel,
 } from './common';
 import { issueCommand, runCommand } from './commands';
-import { SIDE_NAME, colonistAttack, nearestEnemy, raidSize, spawnEnemy as spawnEnemyImpl, spawnRaid, updateEnemy } from './combat';
+import { SIDE_NAME, colonistAttack, killEnemy, nearestEnemy, raidSize, spawnEnemy as spawnEnemyImpl, spawnRaid, updateEnemy } from './combat';
 import { arriveCraft, completeCraft, tryCraft } from './craft';
-import { canUseBag, carryBonus, equipGear, findBetterGear, slotOf, toolPower, wear } from './gear';
+import { canUseBag, carryBonus, equipGear, findBetterGear, slotOf, toolPower, wear, weaponOf } from './gear';
 import { efficiency, moodFactors, walkSpeed } from './needs';
 import { findPath } from './pathfinding';
+import { BALLISTA_ID, POST_ID, TOWER_ID } from '../data/structs';
 import { designateHunt, populateWildlife, respawnWildlife, spawnHerd, updateAnimal } from './wildlife';
-import { SCARECROW_ID } from '../data/structs';
+import { GATES, SCARECROW_ID } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS, CHEST_STOCK_RADIUS, presetAccepts } from './storage';
 import { Random } from './rng';
 import type {
@@ -65,6 +66,8 @@ import type {
   Item,
   Rect,
   Snapshot,
+  Squad,
+  Stance,
   Stats,
   Task,
   TaskKind,
@@ -134,6 +137,8 @@ export class Game {
   weather: Weather = 'clear';
   weatherUntil = 0;
   nextEvent = DAY_TICKS * 3;
+  turretCd = new Map<number, number>();
+  lastAmmoHint = -99999;
   /** Uma pilha por tile (chave = índice do tile). */
   items = new Map<number, Item>();
   blueprints = new Map<number, Blueprint>();
@@ -149,10 +154,13 @@ export class Game {
   fx: FxEvent[] = [];
   events: GameEvent[] = [];
   stats: Stats = { kills: 0, deaths: 0, history: { mood: [], pop: [], wealth: [] } };
-  squad: { drafted: boolean; rally: { x: number; y: number } | null; version: number } = {
+  squad: Squad = {
     drafted: false,
     rally: null,
     version: 0,
+    stance: 'defend',
+    patrol: [],
+    patrolOn: true,
   };
   mission = { level: 0, target: 10 };
   rng: Random;
@@ -192,6 +200,8 @@ export class Game {
     table: [] as number[],
     chest: [] as number[],
     scare: [] as number[],
+    /** Torres, postos, portões e balistas (pontos de patrulha e defesa). */
+    defense: [] as number[],
     /** Baús que fazem parte de um estoque (fora de quartos). */
     store: [] as number[],
     /** Baú pessoal de cada colono (id → tile), nos quartos. */
@@ -286,6 +296,10 @@ export class Game {
       equipCheck: this.tick + this.rng.int(100),
       bodyPref: 'auto',
       stashAt: this.tick + 200 + this.rng.int(200),
+      post: -1,
+      autoPost: false,
+      inTower: -1,
+      patrolIdx: this.colonists.length,
       social: 0,
       groundSleep: 0,
       bedBonus: 0,
@@ -603,6 +617,7 @@ export class Game {
     this.bills.delete(i);
     this.bedOwner.delete(i);
     this.spillChest(i);
+    if (kind === TOWER_ID) this.evictTower(i);
     const cost = STRUCTS[kind].cost;
     for (const t of Object.keys(cost)) this.placeItem(t, cost[t]!, i % w.width, Math.floor(i / w.width));
     this.refreshCache();
@@ -774,10 +789,200 @@ export class Game {
     this.log(on ? 'Esquadrão Alfa convocado.' : 'Esquadrão Alfa dispensado.', 'info');
   }
 
-  setRally(x: number, y: number): void {
-    this.squad.rally = { x, y };
+  /** Marca o ponto de encontro; tocar no mesmo lugar (ou null) o remove. */
+  setRally(x: number | null, y: number | null = null): void {
+    const r = this.squad.rally;
+    this.squad.rally = x === null || y === null || (r && r.x === x && r.y === y) ? null : { x, y };
     this.squad.version++;
   }
+
+  setStance(s: Stance): void {
+    this.squad.stance = s;
+    this.squad.version++;
+  }
+
+  /** Adiciona um ponto à ronda; tocar num ponto existente o remove. */
+  togglePatrolPoint(x: number, y: number): boolean {
+    const i = this.squad.patrol.findIndex((p) => p.x === x && p.y === y);
+    if (i >= 0) {
+      this.squad.patrol.splice(i, 1);
+      return false;
+    }
+    if (!this.world.canPass(x, y)) return false;
+    this.squad.patrol.push({ x, y });
+    return true;
+  }
+
+  /** Atribui (ou libera, com -1) o posto de um colono. */
+  assignPost(id: number, post: number): void {
+    const c = this.colonists.find((k) => k.id === id);
+    if (!c) return;
+    if (c.inTower >= 0 && c.inTower !== post) this.exitTower(c);
+    c.post = post;
+    c.autoPost = false;
+    if (post < 0 && c.task && (c.task.kind === 'garrison' || c.task.kind === 'guard')) this.abortTask(c);
+    c.idle = 0;
+  }
+
+  // ---- torres, postos e defesas
+
+  /** Pontos de patrulha: os marcados, ou torres/postos/portões, ou um círculo em volta da colônia. */
+  patrolPoints(): Array<{ x: number; y: number }> {
+    if (this.squad.patrol.length > 0) return this.squad.patrol;
+    const w = this.world;
+    const pts = this.cache.defense.map((i) => ({ x: i % w.width, y: Math.floor(i / w.width) })).filter((p) => w.canPass(p.x, p.y));
+    if (pts.length > 0) return pts;
+    const out: Array<{ x: number; y: number }> = [];
+    for (const [dx, dy] of [[14, 0], [0, 14], [-14, 0], [0, -14]]) {
+      for (let k = 0; k < 6; k++) {
+        const x = CENTER_X + dx - Math.sign(dx) * k;
+        const y = CENTER_Y + dy - Math.sign(dy) * k;
+        if (w.canPass(x, y)) {
+          out.push({ x, y });
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  isTower(i: number): boolean {
+    return this.world.structure[i] === TOWER_ID;
+  }
+
+  /** O colono ocupa o alto da torre: fora do alcance do corpo a corpo. */
+  enterTower(c: Colonist, i: number): void {
+    const w = this.world;
+    c.inTower = i;
+    c.x = c.fx = i % w.width;
+    c.y = c.fy = Math.floor(i / w.width);
+    c.t = 1;
+    c.path = [];
+    this.claims.set(`tower:${i}`, c.id);
+    this.say(c, '🏹', 50);
+  }
+
+  exitTower(c: Colonist): void {
+    const i = c.inTower;
+    if (i < 0) return;
+    const w = this.world;
+    const x = i % w.width;
+    const y = Math.floor(i / w.width);
+    for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      if (w.canPass(x + dx, y + dy) && !this.colonists.some((k) => k !== c && k.x === x + dx && k.y === y + dy)) {
+        c.x = c.fx = x + dx;
+        c.y = c.fy = y + dy;
+        break;
+      }
+    }
+    c.inTower = -1;
+    c.t = 1;
+    c.idle = 10;
+    if (this.claims.get(`tower:${i}`) === c.id) this.claims.delete(`tower:${i}`);
+  }
+
+  /** Torre destruída ou demolida: quem estava nela cai. */
+  evictTower(i: number): void {
+    for (const c of this.colonists) {
+      if (c.inTower === i) {
+        this.exitTower(c);
+        c.hp = Math.max(1, c.hp - 12);
+        c.flash = this.tick;
+        if (c.post === i) c.post = -1;
+      }
+    }
+  }
+
+  /** Torre livre e alcançável mais próxima. */
+  private freeTower(c: Colonist): number {
+    const w = this.world;
+    let best = -1;
+    let bd = 40;
+    for (const i of this.cache.defense) {
+      if (w.structure[i] !== TOWER_ID || this.claims.has(`tower:${i}`) || this.isUnreachable('tower', i)) continue;
+      if (this.colonists.some((k) => k !== c && k.post === i)) continue;
+      const d = manhattan(c.x, c.y, i % w.width, Math.floor(i / w.width));
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  /** Vai até a torre e sobe nela. */
+  private startGarrison(c: Colonist, i: number): boolean {
+    const r = this.reach(c, i, true);
+    if (!r) {
+      this.markUnreachable('tower', i);
+      return false;
+    }
+    const w = this.world;
+    return this.begin(c, 'garrison', { tx: i % w.width, ty: Math.floor(i / w.width), sx: r.sx, sy: r.sy }, r.path, 1, [`tower:${i}`], { dest: i });
+  }
+
+  /** Quem está na torre: atira de cima enquanto o posto vale; desce se o posto acaba ou precisa cuidar de si. */
+  private towerStep(c: Colonist): void {
+    const i = c.inTower;
+    const stays = this.isTower(i) && c.post === i && (!c.autoPost || this.squad.drafted) && c.hunger > 18 && c.energy > 12 && c.hp > 30;
+    if (!stays) {
+      this.exitTower(c);
+      return;
+    }
+    c.fighting = false;
+    const foe = nearestEnemy(this, c.x, c.y, 14);
+    if (foe) {
+      c.fighting = true;
+      colonistAttack(this, c, foe.enemy, foe.dist, { stationary: true, rangeBonus: 3, dmgMult: 1.25 });
+    }
+  }
+
+  /** Balistas atiram sozinhas em invasores ao alcance, gastando flechas do estoque. */
+  private updateTurrets(): void {
+    const w = this.world;
+    for (const i of this.cache.defense) {
+      if (w.structure[i] !== BALLISTA_ID) continue;
+      const cd = this.turretCd.get(i) ?? 0;
+      if (cd > 0) {
+        this.turretCd.set(i, cd - 1);
+        continue;
+      }
+      const x = i % w.width;
+      const y = Math.floor(i / w.width);
+      const foe = nearestEnemy(this, x, y, 10);
+      if (!foe) continue;
+      if (!this.consume('arrow', 1)) {
+        if (this.tick - this.lastAmmoHint > DAY_TICKS) {
+          this.lastAmmoHint = this.tick;
+          this.log('Uma balista está sem flechas! Produza flechas na bancada de trabalho.', 'bad');
+        }
+        continue;
+      }
+      const dmg = 13 + this.rng.int(5);
+      foe.enemy.hp -= dmg;
+      foe.enemy.flash = this.tick;
+      this.turretCd.set(i, 18);
+      this.emit({ k: 'shot', x: x + 0.5, y: y + 0.2, tx: foe.enemy.x + 0.5, ty: foe.enemy.y + 0.4 });
+      this.emit({ k: 'damage', x: foe.enemy.x + 0.5, y: foe.enemy.y, amount: dmg, foe: true });
+      if (foe.enemy.hp <= 0) killEnemy(this, foe.enemy);
+    }
+  }
+
+  /** Patrulha um ponto da ronda (soldados ociosos). */
+  private tryPatrol(c: Colonist): boolean {
+    const pts = this.patrolPoints();
+    if (pts.length === 0) return false;
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[(c.patrolIdx + k) % pts.length];
+      if (manhattan(c.x, c.y, p.x, p.y) < 2 && pts.length > 1) continue;
+      const path = findPath(this.world, c.x, c.y, p.x, p.y, 4000);
+      if (!path) continue;
+      c.patrolIdx = (c.patrolIdx + k + 1) % pts.length;
+      return this.begin(c, 'patrol', { tx: p.x, ty: p.y, sx: p.x, sy: p.y }, path, 1);
+    }
+    return false;
+  }
+
 
   /** Muda a prioridade de um tipo de trabalho de um colono (0 desligado, 1 alta, 3 baixa). */
   setWorkPriority(id: number, type: WorkType, priority: number): void {
@@ -821,6 +1026,7 @@ export class Game {
     for (const c of [...this.colonists]) this.updateColonist(c);
     for (const e of [...this.enemies]) updateEnemy(this, e);
     for (const a of [...this.animals]) updateAnimal(this, a);
+    this.updateTurrets();
     if (this.tick >= this.weatherUntil) this.rollWeather();
     if (this.tick >= this.nextEvent) this.randomEvent();
     if (this.tick % DAY_TICKS === 0) respawnWildlife(this);
@@ -994,7 +1200,7 @@ export class Game {
     const w = this.world;
     const c = this.cache;
     c.chop.length = c.mine.length = c.fish.length = c.sow.length = c.harvest.length = 0;
-    c.stock.length = c.station.length = c.bed.length = c.decor.length = c.table.length = c.chest.length = 0;
+    c.stock.length = c.station.length = c.bed.length = c.decor.length = c.table.length = c.chest.length = c.defense.length = 0;
     const prevScare = c.scare;
     c.scare = [];
     const planting = isPlantingSeason(this.tick);
@@ -1040,6 +1246,7 @@ export class Game {
         if (s === TABLE_ID) c.table.push(i);
         if (s === CHEST_ID) c.chest.push(i);
         if (s === SCARECROW_ID) c.scare.push(i);
+        if (def.cat === 'defense' && (s === TOWER_ID || s === POST_ID || s === BALLISTA_ID || GATES[s] === 1)) c.defense.push(i);
       }
     }
     this.computeRooms();
@@ -1224,6 +1431,11 @@ export class Game {
       return;
     }
 
+    if (c.inTower >= 0) {
+      this.towerStep(c);
+      return;
+    }
+
     // Energia zerada: o colono desmaia de cansaço onde estiver.
     if (c.energy <= 0 && !sleeping && !nearestEnemy(this, c.x, c.y, 6)) {
       if (c.task) this.abortTask(c);
@@ -1232,7 +1444,7 @@ export class Game {
     }
 
     c.fighting = false;
-    const foe = nearestEnemy(this, c.x, c.y, 14);
+    const foe = nearestEnemy(this, c.x, c.y, this.squad.drafted && c.squad && this.squad.stance === 'charge' ? 40 : 14);
     if (foe) {
       if (this.wantsFight(c, foe.dist, foe.enemy)) {
         if (c.task) this.abortTask(c);
@@ -1274,7 +1486,10 @@ export class Game {
 
   wantsFight(c: Colonist, dist: number, e: Enemy): boolean {
     if (c.hp < 25) return false;
-    if (this.squad.drafted && c.squad && dist <= 12) return true;
+    if (this.squad.drafted && c.squad) {
+      const reach = this.squad.stance === 'hold' ? 5 : this.squad.stance === 'charge' ? 40 : 12;
+      if (dist <= reach) return true;
+    }
     void e;
     return dist <= 3 && c.hp >= 50;
   }
@@ -1339,7 +1554,7 @@ export class Game {
     const w = this.world;
     const nx = next % w.width;
     const ny = Math.floor(next / w.width);
-    if (!w.isWalkable(nx, ny)) return false;
+    if (!w.canPass(nx, ny)) return false;
     const teleport = Math.abs(nx - c.x) + Math.abs(ny - c.y) > 1;
     if (nx !== c.x && !teleport) c.facing = nx > c.x ? 1 : -1;
     const f = w.floor[next];
@@ -1396,7 +1611,7 @@ export class Game {
       const path = findPath(w, c.x, c.y, tx, ty);
       return path ? { sx: tx, sy: ty, path } : null;
     }
-    if (manhattan(c.x, c.y, tx, ty) === 1 && w.isWalkable(c.x, c.y)) return { sx: c.x, sy: c.y, path: [] };
+    if (manhattan(c.x, c.y, tx, ty) === 1 && w.canPass(c.x, c.y)) return { sx: c.x, sy: c.y, path: [] };
     const neigh = [
       [tx + 1, ty],
       [tx - 1, ty],
@@ -1445,6 +1660,8 @@ export class Game {
     if (c.hp < 60 && this.tryConsume(c, 'heal')) return;
     if (c.mood < 30 && this.tryConsume(c, 'mood')) return;
     if (c.carrying && this.tryDeliver(c)) return;
+    // Posto escolhido pelo jogador: o soldado vai e fica lá mesmo sem alerta.
+    if (c.post >= 0 && !c.autoPost && c.hp > 40 && this.tryGuard(c)) return;
     if (this.tick >= c.equipCheck) {
       c.equipCheck = this.tick + 150;
       if (this.tryEquip(c)) return;
@@ -1455,6 +1672,7 @@ export class Game {
       return;
     }
     for (const wt of this.workOrder(c)) if (this.tryWorkType(c, wt)) return;
+    if (c.squad && this.squad.patrolOn && !this.squad.drafted && this.tryPatrol(c)) return;
     if (this.rng.int(100) < 40 && this.tryChat(c)) return;
     if (!this.tryWander(c)) c.idle = 10;
   }
@@ -1578,6 +1796,27 @@ export class Game {
 
   private tryGuard(c: Colonist): boolean {
     const w = this.world;
+    if (c.post >= 0 && !(w.structure[c.post] === TOWER_ID || w.structure[c.post] === POST_ID)) c.post = -1;
+    // Arqueiros ocupam torres livres durante o alerta.
+    if (c.post < 0 && weaponOf(c).range > 1) {
+      const t = this.freeTower(c);
+      if (t >= 0) {
+        c.post = t;
+        c.autoPost = true;
+      }
+    }
+    if (c.post >= 0) {
+      if (w.structure[c.post] === TOWER_ID) {
+        if (this.startGarrison(c, c.post)) return true;
+        c.post = -1;
+      } else {
+        // Posto avançado: fica de pé em cima dele.
+        const px = c.post % w.width;
+        const py = Math.floor(c.post / w.width);
+        const p = findPath(w, c.x, c.y, px, py);
+        if (p) return this.begin(c, 'guard', { tx: px, ty: py, sx: px, sy: py }, p, Infinity);
+      }
+    }
     const rally = this.squad.rally;
     let sx = c.x;
     let sy = c.y;
@@ -1881,7 +2120,12 @@ export class Game {
   // ---------------------------------------------------------------- execução
 
   private runTask(c: Colonist, task: Task): void {
-    if (task.kind === 'guard' && (!this.squad.drafted || !c.squad || task.version !== this.squad.version)) {
+    if (task.kind === 'garrison' && c.autoPost && !this.squad.drafted) {
+      this.abortTask(c);
+      return;
+    }
+    const manualPost = c.post >= 0 && !c.autoPost;
+    if (task.kind === 'guard' && !manualPost && (!this.squad.drafted || !c.squad || task.version !== this.squad.version)) {
       this.abortTask(c);
       return;
     }
@@ -2022,6 +2266,16 @@ export class Game {
         p.facing = c.x >= p.x ? 1 : -1;
         break;
       }
+      case 'garrison': {
+        const t = task.dest;
+        this.finishTask(c);
+        if (this.isTower(t) && c.post === t) this.enterTower(c, t);
+        return;
+      }
+      case 'patrol':
+        this.finishTask(c);
+        c.idle = 40 + this.rng.int(50); // para e vigia antes de seguir
+        return;
       case 'wander':
       case 'move':
         this.finishTask(c);
@@ -2415,7 +2669,7 @@ export class Game {
       enemies: this.enemies.map((e) => ({ ...e, path: [], t: 1, fx: e.x, fy: e.y })),
       events: this.events.map((e) => ({ ...e })),
       stats: JSON.parse(JSON.stringify(this.stats)) as Stats,
-      squad: { ...this.squad, rally: this.squad.rally ? { ...this.squad.rally } : null },
+      squad: { ...this.squad, rally: this.squad.rally ? { ...this.squad.rally } : null, patrol: this.squad.patrol.map((p) => ({ ...p })) },
       mission: { ...this.mission },
       nextRaid: this.nextRaid,
       nextArrival: this.nextArrival,
@@ -2481,7 +2735,7 @@ export class Game {
     this.enemies = s.enemies.map((e) => ({ ...e }));
     this.events = s.events.map((e) => ({ ...e }));
     this.stats = JSON.parse(JSON.stringify(s.stats)) as Stats;
-    this.squad = { ...s.squad };
+    this.squad = { ...this.squad, ...s.squad, patrol: (s.squad.patrol ?? []).map((p) => ({ ...p })) };
     this.mission = { ...s.mission };
     this.nextRaid = s.nextRaid;
     this.nextArrival = s.nextArrival;
@@ -2498,6 +2752,8 @@ export class Game {
 
 export function taskLabel(c: Colonist): string {
   if (c.task?.kind === 'hunt') return 'Caçando';
+  if (c.inTower >= 0) return 'Na torre de vigia';
+  if (c.task?.kind === 'guard') return c.post >= 0 ? 'No posto' : 'De guarda';
   if (c.fighting) return 'Lutando';
   if (c.sleeping) return 'Dormindo';
   if (!c.task) return c.carrying ? 'Carregando' : 'Ocioso';
@@ -2521,6 +2777,8 @@ export function taskLabel(c: Colonist): string {
     chatwait: 'Conversando',
     flee: 'Fugindo!',
     hunt: 'Caçando',
+    garrison: 'Subindo na torre',
+    patrol: 'Patrulhando',
   };
   return names[c.task.kind];
 }

@@ -27,7 +27,7 @@ function astar(
   maxNodes = 6000,
   opts: PathOptions = {},
 ): number[] | null {
-  const passable = opts.passable ?? ((x: number, y: number) => world.isWalkable(x, y));
+  const passable = opts.passable ?? ((x: number, y: number) => world.canPass(x, y));
   const cost = opts.cost;
   if (!passable(tx, ty)) return null;
   const w = world.width;

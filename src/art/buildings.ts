@@ -248,6 +248,103 @@ const DRAW: Record<string, Draw> = {
       lin(ctx, x, 14, x, 15, c2, 0.4);
     }
   },
+  palisade: (ctx, c1, c2) => {
+    ell(ctx, 8, 15.4, 7.4, 1, 'rgba(0,0,0,0.25)', 0, false);
+    for (const [x, top] of [[2.2, 0.4], [5.4, -1.4], [8.6, -0.2], [11.8, -1.6], [14, 0.8]] as const) {
+      poly(ctx, [x - 1.5, 15.4, x - 1.5, top + 2.4, x, top - 1.2, x + 1.5, top + 2.4, x + 1.5, 15.4], c1, 0.75, true);
+      lin(ctx, x - 0.4, top + 2.6, x - 0.4, 14.6, c2, 0.4);
+    }
+    lin(ctx, 0.6, 7.6, 15.4, 7.6, '#5a3a1c', 1);
+    lin(ctx, 0.6, 12, 15.4, 12, '#5a3a1c', 0.9);
+  },
+  battlement: (ctx, c1, c2) => {
+    // Muralha ameada: corpo de pedra com ameias no topo.
+    rbox(ctx, 0.2, 3.6, 15.6, 12.2, 0.8, c1, 0.85);
+    for (const x of [0.3, 5.6, 10.9]) rbox(ctx, x, -0.4, 4.6, 4.6, 0.5, shade(c1, 1.1), 0.75);
+    lin(ctx, 0.4, 4, 15.6, 4, 'rgba(0,0,0,0.35)', 0.7);
+    for (const [x, y, w] of [[1, 7.4, 6], [8.4, 7.4, 6.4], [3.4, 11.2, 6], [10.4, 11.2, 4.6]] as const) lin(ctx, x, y, x + w, y, c2, 0.4);
+    for (const [x, y1, y2] of [[7.6, 4.6, 7.4], [3.2, 7.6, 11.2], [10.2, 7.6, 11.2], [7, 11.6, 15.4]] as const) lin(ctx, x, y1, x, y2, c2, 0.4);
+    gloss(ctx, 1, 4.6, 14, 0.8, 0.3);
+    lin(ctx, 0.4, 15.4, 15.6, 15.4, 'rgba(0,0,0,0.3)', 0.8);
+  },
+  gate_wood: (ctx, c1, c2) => {
+    rbox(ctx, 0, 1, 3.2, 14.8, 0.6, '#8e939c', 0.8);
+    rbox(ctx, 12.8, 1, 3.2, 14.8, 0.6, '#8e939c', 0.8);
+    rbox(ctx, 0, -1, 16, 3.6, 0.6, shade('#8e939c', 1.1), 0.75);
+    rbox(ctx, 2.8, 2.4, 10.4, 13.4, 1.4, c1, 0.85);
+    for (const x of [5.6, 8, 10.4]) lin(ctx, x, 3, x, 15.4, c2, 0.5);
+    lin(ctx, 3, 6, 13, 6, '#444', 1);
+    lin(ctx, 3, 12, 13, 12, '#444', 1);
+    for (const [x, y] of [[4, 6], [12, 6], [4, 12], [12, 12]]) dot(ctx, x, y, 0.5, '#bbb');
+    ell(ctx, 8, 9, 1, 1, '#c9a35a', 0.4);
+  },
+  gate_iron: (ctx, c1, c2) => {
+    rbox(ctx, 0, 1, 3.2, 14.8, 0.6, '#6b7078', 0.8);
+    rbox(ctx, 12.8, 1, 3.2, 14.8, 0.6, '#6b7078', 0.8);
+    rbox(ctx, 0, -1, 16, 3.6, 0.6, '#7a8088', 0.75);
+    poly(ctx, [3, 2.6, 13, 2.6, 13, 15.6, 3, 15.6], 'rgba(20,20,26,0.55)', 0, false);
+    for (const x of [4.2, 6.4, 8.6, 10.8, 12]) {
+      lin(ctx, x, 2.6, x, 15, c1, 1);
+      poly(ctx, [x - 0.7, 14.6, x + 0.7, 14.6, x, 16.2], c1, 0.3);
+    }
+    for (const y of [5.4, 9.2, 13]) lin(ctx, 3, y, 13, y, c2, 0.9);
+    gloss(ctx, 4, 3, 0.7, 11, 0.5);
+  },
+  tower: (ctx, c1, c2) => {
+    // Torre de vigia: base de pedra, plataforma ameada no alto (onde fica o arqueiro).
+    rbox(ctx, 1.4, 4.6, 13.2, 11.4, 0.8, c1, 0.9);
+    for (const [x, y, w] of [[2, 8, 5], [8, 8, 5.4], [4, 11.6, 5.4], [10.4, 11.6, 3.4]] as const) lin(ctx, x, y, x + w, y, 'rgba(0,0,0,0.3)', 0.4);
+    lin(ctx, 6.6, 4.8, 6.6, 8, 'rgba(0,0,0,0.3)', 0.4);
+    rbox(ctx, 6.6, 9.4, 2.8, 3.8, 1.2, '#1c1a22', 0.6, false);
+    rbox(ctx, 0, 1.4, 16, 3.8, 0.6, shade(c1, 1.12), 0.8);
+    for (const x of [0.2, 5.6, 11]) rbox(ctx, x, -2.4, 4.8, 4.2, 0.5, shade(c1, 1.2), 0.75);
+    rbox(ctx, 1.2, 2.2, 13.6, 1.2, 0.3, c2, 0.5, false);
+    lin(ctx, 8, -2.4, 8, -4, '#5a3a1c', 0.7);
+    poly(ctx, [8, -4, 12, -3, 8, -2], '#b03a3a', 0.4);
+    gloss(ctx, 2, 5.4, 1.4, 9, 0.28);
+  },
+  guard_post: (ctx, c1, c2) => {
+    ell(ctx, 8, 15.2, 6.4, 1.2, 'rgba(0,0,0,0.25)', 0, false);
+    // pequena guarita aberta com telhado e bandeira
+    for (const x of [2.4, 13.6]) lin(ctx, x, 15, x, 5.4, '#7a5128', 1.3);
+    rbox(ctx, 1.4, 11.6, 13.2, 3.4, 0.6, c1, 0.7);
+    poly(ctx, [0, 6, 8, 0.6, 16, 6], c2, 0.85, true);
+    lin(ctx, 1.4, 5.6, 14.6, 5.6, 'rgba(0,0,0,0.3)', 0.6);
+    lin(ctx, 8, 0.6, 8, -3.6, '#5a3a1c', 0.7);
+    poly(ctx, [8, -3.6, 12.4, -2.4, 8, -1], '#e8c060', 0.4);
+    ell(ctx, 8, 10.4, 2, 1.6, '#e8c870', 0.4, false);
+  },
+  spikes: (ctx, c1, c2) => {
+    ell(ctx, 8, 13.4, 7, 2, 'rgba(0,0,0,0.25)', 0, false);
+    for (const [x, y, h] of [[3, 13, 6], [6.4, 14, 7.4], [9.8, 13.4, 6.6], [13, 14, 5.6], [4.6, 10, 5], [11.6, 10.4, 5]] as const) {
+      poly(ctx, [x - 1.3, y, x, y - h, x + 1.3, y], c2, 0.5, true);
+      lin(ctx, x - 0.3, y, x, y - h * 0.8, 'rgba(255,255,255,0.6)', 0.3);
+    }
+    lin(ctx, 1.4, 14.4, 14.6, 14.4, c1, 1.2);
+  },
+  ballista: (ctx, c1, c2) => {
+    ell(ctx, 8, 15.2, 7, 1.2, 'rgba(0,0,0,0.25)', 0, false);
+    // rodas, base, arco enorme e uma seta carregada
+    for (const x of [3.6, 12.4]) {
+      ell(ctx, x, 13.8, 2.2, 2.2, '#6a4a28', 0.7);
+      dot(ctx, x, 13.8, 0.6, '#c9a35a');
+    }
+    rbox(ctx, 2.4, 9.6, 11.2, 3.2, 0.8, c1, 0.8);
+    rbox(ctx, 6.6, 6, 2.8, 4.4, 0.6, shade(c1, 0.85), 0.6);
+    ctx.beginPath();
+    ctx.moveTo(1.2, 3.4);
+    ctx.quadraticCurveTo(8, 9.4, 14.8, 3.4);
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = OUT;
+    ctx.stroke();
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = shade(c1, 1.1);
+    ctx.stroke();
+    lin(ctx, 1.4, 3.6, 8, 7.4, '#e8e0c0', 0.4);
+    lin(ctx, 14.6, 3.6, 8, 7.4, '#e8e0c0', 0.4);
+    lin(ctx, 8, 7.4, 8, -0.6, '#7a5128', 0.9);
+    poly(ctx, [7, 0, 8, -2.4, 9, 0], c2, 0.4, true);
+  },
   bookshelf: (ctx, c1, c2) => {
     rbox(ctx, 1, 0.6, 14, 14.8, 1.2, c1, 0.85);
     for (const y of [5.4, 10.4]) lin(ctx, 1.4, y, 14.6, y, shade(c1, 0.6), 0.9);

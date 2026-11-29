@@ -1715,3 +1715,236 @@ describe('bolsas de carga', () => {
     }
   });
 });
+
+describe('militares e defesas', () => {
+  const flat = (g: Game, x: number, y: number, r: number) => {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const i = g.world.index(x + dx, y + dy);
+        g.world.tiles[i] = Tile.Grass;
+        g.world.trees[i] = 0;
+        g.world.ore[i] = 0;
+        g.world.structure[i] = 0;
+        g.world.zone[i] = 0;
+      }
+    }
+  };
+  const put = (g: Game, x: number, y: number, key: string): number => {
+    const i = g.world.index(x, y);
+    g.world.tiles[i] = Tile.Grass;
+    g.world.trees[i] = 0;
+    g.world.structure[i] = S(key);
+    return i;
+  };
+
+  it('o ponto de encontro pode ser removido (tocando de novo ou limpando)', () => {
+    const g = new Game(920);
+    g.setRally(100, 90);
+    expect(g.squad.rally).toEqual({ x: 100, y: 90 });
+    g.setRally(100, 90);
+    expect(g.squad.rally).toBeNull();
+    g.setRally(101, 91);
+    g.setRally(null);
+    expect(g.squad.rally).toBeNull();
+  });
+
+  it('soldados ociosos patrulham os pontos marcados; em alerta, param a ronda', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    flat(g, cx, cy, 14);
+    const s = g.colonists[0];
+    for (const k of g.colonists) {
+      k.squad = k === s;
+      k.equipCheck = Infinity;
+      k.stashAt = Infinity;
+      for (const wt of Object.keys(k.work)) k.work[wt as keyof typeof k.work] = 0;
+    }
+    g.togglePatrolPoint(cx - 8, cy - 8);
+    g.togglePatrolPoint(cx + 8, cy + 8);
+    expect(g.squad.patrol).toHaveLength(2);
+    const seen = new Set<string>();
+    run(g, 1500, () => {
+      for (const p of g.squad.patrol) if (Math.abs(s.x - p.x) <= 1 && Math.abs(s.y - p.y) <= 1) seen.add(`${p.x},${p.y}`);
+    }, 5);
+    expect(seen.size).toBe(2);
+    // Desligar a patrulha deixa o soldado livre.
+    g.squad.patrolOn = false;
+    s.task = null;
+    s.idle = 0;
+    run(g, 3);
+    expect((s.task as { kind: string } | null)?.kind).not.toBe('patrol');
+    // Tocar num ponto o remove.
+    g.togglePatrolPoint(cx - 8, cy - 8);
+    expect(g.squad.patrol).toHaveLength(1);
+  });
+
+  it('postura segurar só luta perto; perseguir enxerga longe', () => {
+    const g = new Game(920);
+    const s = g.colonists[0];
+    s.squad = true;
+    s.hp = 100;
+    g.squad.drafted = true;
+    const foe = { x: 0, y: 0 } as unknown as Parameters<Game['wantsFight']>[2];
+    g.setStance('hold');
+    expect(g.wantsFight(s, 4, foe)).toBe(true);
+    expect(g.wantsFight(s, 10, foe)).toBe(false);
+    g.setStance('defend');
+    expect(g.wantsFight(s, 10, foe)).toBe(true);
+    expect(g.wantsFight(s, 20, foe)).toBe(false);
+    g.setStance('charge');
+    expect(g.wantsFight(s, 30, foe)).toBe(true);
+  });
+
+  it('portões deixam colonos passar mas barram (e sofrem com) invasores; portas também', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    flat(g, cx + 6, cy, 6);
+    for (let dy = -6; dy <= 6; dy++) put(g, cx + 6, cy + dy, 'battlement');
+    const gate = put(g, cx + 6, cy, 'gate_wood');
+    g.refreshCache();
+    const w = g.world;
+    expect(w.isWalkable(cx + 6, cy)).toBe(false);
+    expect(w.canPass(cx + 6, cy)).toBe(true);
+    expect(findPath(w, cx + 2, cy, cx + 10, cy)).not.toBeNull();
+    // Invasor: tem de quebrar o portão para chegar aos colonos.
+    g.enemies.length = 0;
+    const foe = g.spawnEnemy(cx + 10, cy, 'raider');
+    const c = g.colonists[0];
+    c.x = c.fx = cx + 2;
+    c.y = c.fy = cy;
+    for (const k of g.colonists) if (k !== c) k.x = k.fx = cx - 20;
+    run(g, 400);
+    // O muro (portão incluído) apanhou: ele não passou livremente.
+    expect(g.structHp.size > 0 || foe.x >= cx + 6).toBe(true);
+    void gate;
+  });
+
+  it('arqueiro em alerta sobe na torre livre, atira com alcance extra e o corpo a corpo ataca a torre', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    flat(g, cx, cy, 12);
+    g.enemies.length = 0;
+    const tower = put(g, cx + 3, cy, 'tower');
+    g.refreshCache();
+    const a = g.colonists[0];
+    for (const k of g.colonists) {
+      k.equipCheck = Infinity;
+      k.stashAt = Infinity;
+      if (k !== a) {
+        k.x = k.fx = cx - 20;
+        k.squad = false;
+      }
+    }
+    a.squad = true;
+    a.x = a.fx = cx;
+    a.y = a.fy = cy + 1;
+    a.equip.weapon = { type: 'bow', dur: 200 };
+    g.placeItem('arrow', 30, cx - 2, cy);
+    g.setDrafted(true);
+    run(g, 120);
+    expect(a.inTower).toBe(tower);
+    expect(a.post).toBe(tower);
+    expect([a.x, a.y]).toEqual([cx + 3, cy]);
+    // Inimigo a 9 tiles (bow 7 + 3 de altura): é atingido.
+    const foe = g.spawnEnemy(cx + 12, cy, 'brute');
+    const hp = foe.hp;
+    run(g, 60);
+    expect(foe.hp).toBeLessThan(hp);
+    // Corpo a corpo junto à torre: não fere o atirador, fere a torre.
+    const adj = g.spawnEnemy(cx + 4, cy, 'raider');
+    const th = g.structHp.get(tower) ?? STRUCTS[S('tower')].hp;
+    const ah = a.hp;
+    adj.cd = 0;
+    run(g, 40);
+    expect(g.structHp.get(tower) ?? th).toBeLessThan(th);
+    expect(a.hp).toBeGreaterThanOrEqual(ah - 1);
+    // Fim do alerta: o arqueiro desce.
+    for (const e of [...g.enemies]) killEnemy(g, e);
+    g.setDrafted(false);
+    run(g, 5);
+    expect(a.inTower).toBe(-1);
+  });
+
+  it('torre destruída derruba quem estava nela', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    flat(g, cx, cy, 8);
+    const tower = put(g, cx + 2, cy, 'tower');
+    g.refreshCache();
+    const a = g.colonists[0];
+    a.post = tower;
+    g.enterTower(a, tower);
+    damageStruct(g, tower, 9999);
+    expect(a.inTower).toBe(-1);
+    expect(a.hp).toBeLessThan(100);
+    expect(g.world.structure[tower]).toBe(0);
+  });
+
+  it('balista dispara sozinha e gasta flechas; sem flechas, avisa', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    flat(g, cx, cy, 14);
+    g.enemies.length = 0;
+    g.items.clear();
+    put(g, cx + 3, cy, 'ballista');
+    g.refreshCache();
+    for (const k of g.colonists) k.x = k.fx = cx - 25;
+    const foe = g.spawnEnemy(cx + 9, cy, 'brute');
+    foe.cd = 99;
+    // sem flechas
+    run(g, 40);
+    expect(foe.hp).toBe(foe.maxHp);
+    g.placeItem('arrow', 10, cx - 4, cy + 3);
+    run(g, 60);
+    expect(foe.hp).toBeLessThan(foe.maxHp);
+    expect(g.countItem('arrow')).toBeLessThan(10);
+  });
+
+  it('espinhos ferem invasores que pisam', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    flat(g, cx, cy, 10);
+    g.enemies.length = 0;
+    for (const k of g.colonists) k.x = k.fx = cx - 3;
+    put(g, cx + 4, cy, 'spikes');
+    put(g, cx + 5, cy, 'spikes');
+    const foe = g.spawnEnemy(cx + 9, cy, 'raider');
+    g.colonists[0].x = g.colonists[0].fx = cx;
+    g.colonists[0].y = g.colonists[0].fy = cy;
+    for (const k of g.colonists) k.task = null;
+    const hp = foe.hp;
+    run(g, 120, () => {
+      for (const k of g.colonists) {
+        k.x = k.fx = cx;
+        k.y = k.fy = cy;
+        k.hp = 100;
+      }
+    }, 1);
+    expect(foe.hp < hp || !g.enemies.includes(foe)).toBe(true);
+  });
+
+  it('posto manual segura o soldado; liberar devolve a rotina', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    flat(g, cx, cy, 10);
+    const post = put(g, cx + 5, cy + 2, 'guard_post');
+    g.refreshCache();
+    const s = g.colonists[0];
+    s.squad = true;
+    for (const k of g.colonists) {
+      k.equipCheck = Infinity;
+      k.stashAt = Infinity;
+    }
+    g.assignPost(s.id, post);
+    run(g, 400);
+    expect([s.x, s.y]).toEqual([cx + 5, cy + 2]);
+    g.assignPost(s.id, -1);
+    expect(s.post).toBe(-1);
+  });
+
+  it('as estruturas de defesa existem com custo e vida crescentes', () => {
+    for (const k of ['palisade', 'battlement', 'gate_wood', 'gate_iron', 'tower', 'guard_post', 'spikes', 'ballista']) expect(STRUCTS[S(k)].cat).toBe('defense');
+    expect(STRUCTS[S('battlement')].hp).toBeGreaterThan(STRUCTS[S('palisade')].hp);
+    expect(STRUCTS[S('gate_iron')].hp).toBeGreaterThan(STRUCTS[S('gate_wood')].hp);
+  });
+});

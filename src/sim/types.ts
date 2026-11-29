@@ -20,7 +20,9 @@ export type TaskKind =
   | 'chat'
   | 'chatwait'
   | 'flee'
-  | 'hunt';
+  | 'hunt'
+  | 'garrison'
+  | 'patrol';
 
 export interface Task {
   kind: TaskKind;
@@ -93,6 +95,21 @@ export type Command =
   | { k: 'use'; idx: number }
   | { k: 'sleep'; idx: number };
 
+/** Postura do esquadrão em alerta: segura o ponto, defende a área ou persegue qualquer invasor. */
+export type Stance = 'hold' | 'defend' | 'charge';
+
+export interface Squad {
+  /** Alerta: soldados vão ao ponto/postos e lutam. Desligado, eles vivem normalmente. */
+  drafted: boolean;
+  rally: { x: number; y: number } | null;
+  version: number;
+  stance: Stance;
+  /** Pontos da ronda (vazio = usa torres, postos e portões; sem eles, rodeia a colônia). */
+  patrol: Array<{ x: number; y: number }>;
+  /** Soldados ociosos patrulham. */
+  patrolOn: boolean;
+}
+
 export interface Colonist {
   id: number;
   name: string;
@@ -138,6 +155,14 @@ export interface Colonist {
   bodyPref: 'auto' | 'bag' | 'armor';
   /** Próxima vez em que pode abastecer o baú do próprio quarto. */
   stashAt: number;
+  /** Posto (torre ou posto avançado) atribuído; -1 = nenhum. */
+  post: number;
+  /** O posto foi escolhido pelo jogo (só vale em alerta), não pelo jogador. */
+  autoPost: boolean;
+  /** Torre em que está guarnecendo (tile), ou -1. */
+  inTower: number;
+  /** Próximo ponto da ronda. */
+  patrolIdx: number;
   social: number;
   groundSleep: number;
   bedBonus: number;
@@ -279,7 +304,7 @@ export interface Snapshot {
   enemies: Enemy[];
   events: GameEvent[];
   stats: Stats;
-  squad: { drafted: boolean; rally: { x: number; y: number } | null; version: number };
+  squad: Squad;
   mission: { level: number; target: number };
   nextRaid: number;
   nextArrival: number;

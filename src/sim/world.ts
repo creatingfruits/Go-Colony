@@ -1,4 +1,4 @@
-import { BLOCKS } from '../data/structs';
+import { BLOCKS, GATES } from '../data/structs';
 import { mulberry32, type Rng } from './rng';
 
 export const Tile = { Grass: 0, Dirt: 1, Stone: 2, Water: 3, Sand: 4, Shallow: 5, Cave: 6 } as const;
@@ -62,6 +62,15 @@ export class World {
   /** Este x está no subsolo? */
   inCave(x: number): boolean {
     return x >= SURFACE_W;
+  }
+
+  /** Como isWalkable, mas atravessa portas e portões (só colonos passam; invasores precisam quebrá-los). */
+  canPass(x: number, y: number): boolean {
+    if (!this.inBounds(x, y)) return false;
+    const i = this.index(x, y);
+    const t = this.tiles[i];
+    const s = this.structure[i];
+    return t !== Tile.Water && t !== Tile.Stone && this.trees[i] === 0 && (BLOCKS[s] === 0 || GATES[s] === 1);
   }
 
   isWalkable(x: number, y: number): boolean {

@@ -1,5 +1,5 @@
 import { ITEMS, STRUCTS } from '../data/defs';
-import { BREAKABLE } from '../data/structs';
+import { BREAKABLE, SPIKES_ID, TOWER_ID } from '../data/structs';
 import { DAY_TICKS, manhattan, skillLevel } from './common';
 import { armorReduction, weaponOf, wear } from './gear';
 import type { Game } from './game';
@@ -121,6 +121,7 @@ export function damageStruct(g: Game, idx: number, dmg: number): void {
     g.structHp.delete(idx);
     g.bills.delete(idx);
     g.spillChest(idx);
+    if (kind === TOWER_ID) g.evictTower(idx);
     g.emit({ k: 'crash', x: (idx % w.width) + 0.5, y: Math.floor(idx / w.width) + 0.5 });
     g.log(`${STRUCTS[kind].name} foi destruída!`, 'bad');
     g.refreshCache();
@@ -157,7 +158,14 @@ export function killEnemy(g: Game, e: Enemy): void {
 }
 
 /** Colono ataca (corpo a corpo ou à distância) ou se aproxima do invasor. */
-export function colonistAttack(g: Game, c: Colonist, e: Enemy | Animal, dist: number): void {
+export interface AttackOpts {
+  /** Não persegue (atirador em torre). */
+  stationary?: boolean;
+  rangeBonus?: number;
+  dmgMult?: number;
+}
+
+export function colonistAttack(g: Game, c: Colonist, e: Enemy | Animal, dist: number, opts: AttackOpts = {}): void {
   const wp = weaponOf(c);
   let range = wp.range;
   let dmg = wp.dmg;
@@ -165,14 +173,21 @@ export function colonistAttack(g: Game, c: Colonist, e: Enemy | Animal, dist: nu
     range = 1;
     dmg = 2;
   }
+  if (opts.stationary) {
+    // Do alto da torre: arco ganha alcance; quem não tem arma de longe atira pedras.
+    if (range === 1) {
+      range = 5;
+      dmg = 3;
+    } else range += opts.rangeBonus ?? 0;
+  }
   if (e.x !== c.x) c.facing = e.x > c.x ? 1 : -1;
   if (dist <= range) {
     c.path = [];
     if (c.cd <= 0) {
-      const ranged = range > 1 && wp.needsAmmo;
+      const ranged = range > 1 && wp.needsAmmo && wp.range > 1;
       if (ranged) g.consume('arrow', 1);
       const lvl = skillLevel(c.skills.combat);
-      const total = Math.max(1, Math.round((dmg + g.rng.int(3)) * (1 + lvl * 0.05) * efficiency(c).mult));
+      const total = Math.max(1, Math.round((dmg + g.rng.int(3)) * (1 + lvl * 0.05) * efficiency(c).mult * (opts.dmgMult ?? 1)));
       e.hp -= total;
       e.flash = g.tick;
       c.cd = wp.cd;
@@ -187,8 +202,20 @@ export function colonistAttack(g: Game, c: Colonist, e: Enemy | Animal, dist: nu
     }
     return;
   }
+  if (opts.stationary) return;
   if (c.path.length === 0 || g.tick % 6 === 0) c.path = findPath(g.world, c.x, c.y, e.x, e.y, 2500) ?? [];
   if (c.path.length > 1 && !g.moveTo(c, c.path.shift()!)) c.path = [];
+}
+
+/** Espinhos machucam quem pisa e vão se gastando. */
+function triggerTrap(g: Game, e: Enemy): void {
+  const i = g.world.index(e.x, e.y);
+  if (g.world.structure[i] !== SPIKES_ID) return;
+  e.hp -= 8;
+  e.flash = g.tick;
+  g.emit({ k: 'damage', x: e.x + 0.5, y: e.y, amount: 8, foe: true });
+  damageStruct(g, i, 7);
+  if (e.hp <= 0) killEnemy(g, e);
 }
 
 export function updateEnemy(g: Game, e: Enemy): void {
@@ -219,7 +246,8 @@ export function updateEnemy(g: Game, e: Enemy): void {
   if (T.range > 1 && bestD <= T.range) {
     // Arqueiros param a distância e atiram.
     if (e.cd <= 0) {
-      damageColonist(g, target, roll());
+      // Quem está no alto de uma torre leva metade do dano das flechas.
+      damageColonist(g, target, target.inTower >= 0 ? Math.ceil(roll() / 2) : roll());
       e.cd = T.cd;
       g.emit({ k: 'shot', x: e.x + 0.5, y: e.y + 0.4, tx: target.x + 0.5, ty: target.y + 0.4 });
     }
@@ -227,7 +255,9 @@ export function updateEnemy(g: Game, e: Enemy): void {
   }
   if (bestD === 1) {
     if (e.cd <= 0) {
-      damageColonist(g, target, roll());
+      // Corpo a corpo não alcança o atirador na torre: ataca a própria torre.
+      if (target.inTower >= 0) damageStruct(g, target.inTower, roll() * 2);
+      else damageColonist(g, target, roll());
       e.cd = T.cd;
     }
     return;
@@ -266,6 +296,7 @@ export function updateEnemy(g: Game, e: Enemy): void {
       e.x = nx;
       e.y = ny;
       e.t = 0;
+      triggerTrap(g, e);
     } else if (w.structure[next] && BREAKABLE[w.structure[next]]) {
       // Há uma parede no caminho: ataca-a.
       if (e.cd <= 0) {
