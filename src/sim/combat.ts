@@ -5,7 +5,8 @@ import { armorReduction, weaponOf, wear } from './gear';
 import type { Game } from './game';
 import { efficiency } from './needs';
 import { findPath } from './pathfinding';
-import type { Colonist, Enemy, EnemyKind } from './types';
+import { killAnimal } from './wildlife';
+import type { Animal, Colonist, Enemy, EnemyKind } from './types';
 import { SURFACE_H, SURFACE_W, Tile } from './world';
 
 export interface EnemyType {
@@ -150,7 +151,7 @@ export function killEnemy(g: Game, e: Enemy): void {
 }
 
 /** Colono ataca (corpo a corpo ou à distância) ou se aproxima do invasor. */
-export function colonistAttack(g: Game, c: Colonist, e: Enemy, dist: number): void {
+export function colonistAttack(g: Game, c: Colonist, e: Enemy | Animal, dist: number): void {
   const wp = weaponOf(c);
   let range = wp.range;
   let dmg = wp.dmg;
@@ -173,7 +174,10 @@ export function colonistAttack(g: Game, c: Colonist, e: Enemy, dist: number): vo
       if (ranged) g.emit({ k: 'shot', x: c.x + 0.5, y: c.y + 0.4, tx: e.x + 0.5, ty: e.y + 0.4 });
       wear(g, c, 'weapon', 1);
       g.addXp(c, 'combat', 3);
-      if (e.hp <= 0) killEnemy(g, e);
+      if (e.hp <= 0) {
+        if ('marked' in e) killAnimal(g, e);
+        else killEnemy(g, e);
+      }
     }
     return;
   }

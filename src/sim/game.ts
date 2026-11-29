@@ -46,9 +46,12 @@ import { arriveCraft, completeCraft, tryCraft } from './craft';
 import { equipGear, findBetterGear, slotOf, toolPower, wear } from './gear';
 import { efficiency, moodFactors, walkSpeed } from './needs';
 import { findPath } from './pathfinding';
+import { designateHunt, populateWildlife, respawnWildlife, spawnHerd, updateAnimal } from './wildlife';
+import { SCARECROW_ID } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS, CHEST_STOCK_RADIUS, presetAccepts } from './storage';
 import { Random } from './rng';
 import type {
+  Animal,
   Bill,
   Blueprint,
   Colonist,
@@ -63,8 +66,9 @@ import type {
   Stats,
   Task,
   TaskKind,
+  Weather,
 } from './types';
-import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_W, WORLD_H, WORLD_W, generateWorld, Tile, World } from './world';
+import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H as SURFACE_H_, SURFACE_W, WORLD_H, WORLD_W, generateWorld, Tile, World } from './world';
 
 export * from './common';
 export type {
@@ -121,6 +125,10 @@ export class Game {
   world: World;
   colonists: Colonist[] = [];
   enemies: Enemy[] = [];
+  animals: Animal[] = [];
+  weather: Weather = 'clear';
+  weatherUntil = 0;
+  nextEvent = DAY_TICKS * 3;
   /** Uma pilha por tile (chave = índice do tile). */
   items = new Map<number, Item>();
   blueprints = new Map<number, Blueprint>();
@@ -175,6 +183,7 @@ export class Game {
     decor: [] as number[],
     table: [] as number[],
     chest: [] as number[],
+    scare: [] as number[],
     /** Baús que fazem parte de um estoque (fora de quartos). */
     store: [] as number[],
     /** Baú pessoal de cada colono (id → tile), nos quartos. */
@@ -198,6 +207,7 @@ export class Game {
       this.populateCaves();
       this.spawnColonists(5);
       this.spawnStartItems();
+      populateWildlife(this);
       this.log('Colônia foi fundada!', 'good');
       this.log('Início da época de plantio!', 'info');
     }
@@ -801,6 +811,10 @@ export class Game {
     if (this.tick % 10 === 0) this.refreshCache(true);
     for (const c of [...this.colonists]) this.updateColonist(c);
     for (const e of [...this.enemies]) updateEnemy(this, e);
+    for (const a of [...this.animals]) updateAnimal(this, a);
+    if (this.tick >= this.weatherUntil) this.rollWeather();
+    if (this.tick >= this.nextEvent) this.randomEvent();
+    if (this.tick % DAY_TICKS === 0) respawnWildlife(this);
     if (this.tick % TICKS_PER_MONTH === 0) this.monthly();
     if (this.tick % 20 === 0) this.checkMission();
     if (this.tick % Math.floor(DAY_TICKS * 1.5) === 0) this.respawnMonsters();
@@ -812,6 +826,89 @@ export class Game {
       this.nextArrival = this.tick + DAY_TICKS * 2;
       this.tryArrival();
     }
+  }
+
+  /** Sorteia o tempo das próximas horas: chuva ajuda as plantações; neve só no inverno. */
+  private rollWeather(): void {
+    const season = seasonOf(this.tick);
+    const r = this.rng.int(100);
+    const was = this.weather;
+    if (season === 3) this.weather = r < 45 ? 'snow' : 'clear';
+    else this.weather = r < (season === 0 ? 38 : season === 2 ? 30 : 18) ? 'rain' : 'clear';
+    this.weatherUntil = this.tick + Math.floor(DAY_TICKS / 3) + this.rng.int(Math.floor(DAY_TICKS / 2));
+    if (this.weather !== was && this.tick > 0) {
+      if (this.weather === 'rain') this.log('Começou a chover. As plantações crescem mais rápido.', 'info');
+      else if (this.weather === 'snow') this.log('Está nevando.', 'info');
+      else if (was !== 'clear') this.log('O tempo abriu.', 'info');
+    }
+  }
+
+  /** Acontecimentos ocasionais: viajantes, meteoros e bandos de animais. */
+  private randomEvent(): void {
+    this.nextEvent = this.tick + DAY_TICKS * (3 + this.rng.int(4));
+    const w = this.world;
+    const r = this.rng.int(3);
+    if (r === 0) {
+      const packs: Array<Partial<Record<ItemType, number>>> = [{ plank: 8 }, { cloth: 6 }, { herb: 6, coffee_bean: 4 }, { ingot: 3 }, { bread: 6, jerky: 6 }];
+      const pack = packs[this.rng.int(packs.length)];
+      for (let tries = 0; tries < 40; tries++) {
+        const x = CENTER_X + this.rng.int(31) - 15;
+        const y = CENTER_Y + this.rng.int(31) - 15;
+        if (!w.isWalkable(x, y) || w.zone[w.index(x, y)]) continue;
+        for (const t of Object.keys(pack)) this.produce(t, pack[t]!, x, y);
+        this.log('Um viajante deixou suprimentos perto da colônia.', 'good');
+        return;
+      }
+    } else if (r === 1) {
+      for (let tries = 0; tries < 60; tries++) {
+        const x = 8 + this.rng.int(SURFACE_W - 16);
+        const y = 8 + this.rng.int(SURFACE_H_ - 16);
+        if (!w.isWalkable(x, y) || Math.abs(x - CENTER_X) + Math.abs(y - CENTER_Y) < 18) continue;
+        this.produce('ore', 4 + this.rng.int(4), x, y);
+        this.placeItem('gem', 1 + this.rng.int(2), x, y);
+        this.emit({ k: 'crash', x: x + 0.5, y: y + 0.5 });
+        this.log(`Um meteoro caiu em (${x}, ${y})! Há minério e gemas no local.`, 'good');
+        return;
+      }
+    } else if (spawnHerd(this, 'deer', 3 + this.rng.int(3), 22) > 0) {
+      this.log('Um bando de cervos foi avistado ao longe. Marque-os para caça.', 'info');
+    }
+  }
+
+  // ---- caça
+
+  /** Marca animais selvagens para caça (ou cancela). */
+  hunt(rect: Rect, mark = true): number {
+    return designateHunt(this, rect, mark);
+  }
+
+  /** Um colono livre persegue o animal marcado mais próximo. */
+  private tryHunt(c: Colonist): boolean {
+    if (c.hp < 60) return false;
+    let best: Animal | null = null;
+    let bd = 70;
+    for (const a of this.animals) {
+      if (!a.marked || this.claims.has(`hunt:${a.id}`)) continue;
+      const d = manhattan(c.x, c.y, a.x, a.y);
+      if (d < bd) {
+        bd = d;
+        best = a;
+      }
+    }
+    if (!best) return false;
+    return this.begin(c, 'hunt', { tx: best.x, ty: best.y, sx: best.x, sy: best.y }, [], Infinity, [`hunt:${best.id}`], { aux: best.id });
+  }
+
+  private huntStep(c: Colonist, task: Task): void {
+    const a = this.animals.find((k) => k.id === task.aux);
+    if (!a || !a.marked || c.hp < 40) {
+      this.finishTask(c);
+      c.idle = 10;
+      return;
+    }
+    const dist = manhattan(c.x, c.y, a.x, a.y);
+    c.fighting = true;
+    colonistAttack(this, c, a, dist);
   }
 
   private monthly(): void {
@@ -849,6 +946,8 @@ export class Game {
     const c = this.cache;
     c.chop.length = c.mine.length = c.fish.length = c.sow.length = c.harvest.length = 0;
     c.stock.length = c.station.length = c.bed.length = c.decor.length = c.table.length = c.chest.length = 0;
+    const prevScare = c.scare;
+    c.scare = [];
     const planting = isPlantingSeason(this.tick);
     const growing = seasonOf(this.tick) <= 2;
     for (let i = 0; i < w.zone.length; i++) {
@@ -864,7 +963,11 @@ export class Game {
           if (planting && w.zoneCrop[i] > 0 && !w.trees[i]) c.sow.push(i);
         } else {
           const need = CROPS[cr].grow;
-          if (grow && growing && w.growth[i] < need) w.growth[i] = Math.min(need, w.growth[i] + 10);
+          if (grow && growing && w.growth[i] < need) {
+            let rate = this.weather === 'rain' ? 15 : 10;
+            if (prevScare.some((s) => manhattan(s % w.width, Math.floor(s / w.width), i % w.width, Math.floor(i / w.width)) <= 4)) rate += 5;
+            w.growth[i] = Math.min(need, w.growth[i] + rate);
+          }
           if (w.growth[i] >= need) {
             if (cr === FOREST_CROP) {
               // A muda virou árvore: marcada para cortar, e a zona replanta depois.
@@ -887,6 +990,7 @@ export class Game {
         if (def.beauty) c.decor.push(i);
         if (s === TABLE_ID) c.table.push(i);
         if (s === CHEST_ID) c.chest.push(i);
+        if (s === SCARECROW_ID) c.scare.push(i);
       }
     }
     this.computeRooms();
@@ -1094,9 +1198,14 @@ export class Game {
       }
     }
 
+    if (c.task?.kind === 'hunt') {
+      this.huntStep(c, c.task);
+      return;
+    }
     if (!c.task) {
       this.decide(c);
       if (!c.task) return;
+      if (c.task.kind === 'hunt') return; // a caçada é conduzida por huntStep, não pela máquina de tarefas
     }
     this.runTask(c, c.task);
   }
@@ -1308,7 +1417,7 @@ export class Game {
       case 'mine':
         return this.tryTile(c, 'mine', this.cache.mine, true);
       case 'fish':
-        return this.tryTile(c, 'fish', this.cache.fish, true);
+        return this.tryTile(c, 'fish', this.cache.fish, true) || this.tryHunt(c);
       case 'farm':
         return this.tryTile(c, 'harvest', this.cache.harvest, false) || this.tryTile(c, 'sow', this.cache.sow, false);
       case 'build': {
@@ -2197,6 +2306,8 @@ export class Game {
       bills: [...this.bills].map(([i, list]) => [i, list.map((b) => ({ ...b }))]),
       structHp: [...this.structHp],
       beds: [...this.bedOwner],
+      animals: this.animals.map((a) => ({ ...a, t: 1, fx: a.x, fy: a.y })),
+      weather: this.weather,
       chests: [...this.chests].map(([i, list]) => [i, list.map((it) => ({ ...it }))]),
       chestPreset: [...this.chestPreset],
       mineBuilt: this.mineBuilt,
@@ -2251,6 +2362,8 @@ export class Game {
     this.bills = new Map(s.bills.map(([i, list]) => [i, list.map((b) => ({ ...b }))]));
     this.structHp = new Map(s.structHp);
     this.bedOwner = new Map(s.beds);
+    this.animals = (s.animals ?? []).map((a) => ({ ...a }));
+    this.weather = s.weather ?? 'clear';
     this.chests = new Map(s.chests.map(([i, list]) => [i, list.map((it) => ({ ...it }))]));
     this.chestPreset = new Map(s.chestPreset);
     this.mineBuilt = s.mineBuilt;
@@ -2283,6 +2396,7 @@ export class Game {
 }
 
 export function taskLabel(c: Colonist): string {
+  if (c.task?.kind === 'hunt') return 'Caçando';
   if (c.fighting) return 'Lutando';
   if (c.sleeping) return 'Dormindo';
   if (!c.task) return c.carrying ? 'Carregando' : 'Ocioso';
@@ -2305,6 +2419,7 @@ export function taskLabel(c: Colonist): string {
     chat: 'Conversando',
     chatwait: 'Conversando',
     flee: 'Fugindo!',
+    hunt: 'Caçando',
   };
   return names[c.task.kind];
 }

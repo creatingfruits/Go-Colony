@@ -461,6 +461,92 @@ const ICONS: Record<string, IconFn> = {
     for (const a of [0, 1, 2, 3, 4, 5]) lin(ctx, 8 + Math.cos(a * 1.05) * 3.4, 8.4 + Math.sin(a * 1.05) * 1.8, 8 + Math.cos(a * 1.05) * 5.4, 8.6 + Math.sin(a * 1.05) * 3, '#a87030', 0.4);
     gloss(ctx, 4.4, 6.2, 3, 0.8, 0.4);
   },
+  meat: (ctx) => {
+    ctx.beginPath();
+    ctx.moveTo(3, 9);
+    ctx.bezierCurveTo(2, 4, 9, 2.4, 12, 5.4);
+    ctx.bezierCurveTo(14.4, 8, 11.4, 13.4, 7, 13.2);
+    ctx.bezierCurveTo(4.6, 13, 3.4, 11.4, 3, 9);
+    ctx.closePath();
+    ctx.fillStyle = '#c8485a';
+    ctx.fill();
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = OUT;
+    ctx.stroke();
+    ell(ctx, 8, 8, 2.4, 1.8, '#f0a0a8', 0.4, false);
+    lin(ctx, 6, 6, 9, 5.4, '#a02a40', 0.5);
+    rbox(ctx, 11.4, 9.4, 3.4, 1.6, 0.7, '#f4efe0', 0.6);
+    dot(ctx, 15, 9.7, 1, '#f4efe0');
+    dot(ctx, 15, 10.8, 1, '#f4efe0');
+  },
+  steak: (ctx) => {
+    ctx.beginPath();
+    ctx.moveTo(2.6, 9);
+    ctx.bezierCurveTo(1.6, 4, 9, 2.4, 12.6, 5.6);
+    ctx.bezierCurveTo(15, 8.4, 12, 13.6, 7, 13.4);
+    ctx.bezierCurveTo(4.4, 13.2, 3, 11.4, 2.6, 9);
+    ctx.closePath();
+    ctx.fillStyle = '#8a4a28';
+    ctx.fill();
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = OUT;
+    ctx.stroke();
+    for (const x of [5, 7.6, 10]) lin(ctx, x, 5.6, x + 1.4, 11, '#4a2412', 0.55);
+    ell(ctx, 7.6, 7.4, 1.8, 1, '#b8703c', 0.3, false);
+    gloss(ctx, 4.6, 5.2, 4, 0.8, 0.35);
+  },
+  jerky: (ctx) => {
+    for (const [x, y, a] of [[8, 5.2, 0.2], [8, 9, -0.15], [8, 12.4, 0.1]] as const) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(a);
+      rbox(ctx, -5.6, -1.4, 11.2, 2.8, 1.2, '#7a3a24', 0.7);
+      lin(ctx, -4, -0.2, 4, -0.2, '#a85a3c', 0.4);
+      ctx.restore();
+    }
+    lin(ctx, 2.4, 2, 2.4, 14.6, '#7a5128', 0.8);
+  },
+  kebab: (ctx) => {
+    lin(ctx, 1.6, 13.4, 14.4, 2.6, '#c9a35a', 0.9);
+    for (const [x, y, c] of [[4.6, 11, '#8a4a28'], [7.2, 8.8, '#d8d0a0'], [9.6, 6.8, '#8a4a28'], [12, 4.8, '#e0603a']] as const) {
+      ell(ctx, x, y, 1.9, 1.7, c, 0.6);
+    }
+  },
+  berry: (ctx) => {
+    limb(ctx, 8, 3.4, 8, 6, '#3a8a44', 0.8, 0.4);
+    ell(ctx, 10.6, 4.4, 2.2, 1, '#4f9a4a', 0.5);
+    for (const [x, y] of [[5.4, 9], [10.4, 9], [8, 12], [8, 8.4]] as const) {
+      ell(ctx, x, y, 2.6, 2.6, '#b02a4a', 0.7);
+      dot(ctx, x - 0.8, y - 0.8, 0.55, '#ff9aa8');
+    }
+  },
+  onion: (ctx) => {
+    for (const a of [-0.5, 0, 0.5]) limb(ctx, 8, 7, 8 + Math.sin(a) * 3.4, 1.4, '#6ac060', 0.9, 0.4);
+    ell(ctx, 8, 10, 4.4, 4, '#e8d8a8', 0.8);
+    lin(ctx, 8, 6.4, 8, 14, '#c8b078', 0.4);
+    lin(ctx, 5.8, 7.4, 6.4, 13, '#c8b078', 0.35);
+    lin(ctx, 10.2, 7.4, 9.6, 13, '#c8b078', 0.35);
+  },
+  melon: (ctx) => {
+    ell(ctx, 8, 9, 6, 5, '#5aa850', 0.8);
+    for (const x of [4.6, 6.4, 8, 9.6, 11.4]) lin(ctx, x, 5, x, 13, '#2f7a3a', 0.4);
+    limb(ctx, 8, 4.6, 9.4, 2.6, '#6a8a2a', 0.8, 0.4);
+    gloss(ctx, 4.6, 6.2, 3, 1, 0.4);
+  },
+  tea: (ctx) => {
+    rbox(ctx, 3.2, 6.4, 7.6, 6.4, 1.6, '#d8c8a0', 0.8);
+    ell(ctx, 7, 6.8, 3.4, 1, '#7ac060', 0.5, false);
+    ctx.beginPath();
+    ctx.arc(11.2, 9.2, 2, -1.2, 1.2);
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = OUT;
+    ctx.stroke();
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = '#d8c8a0';
+    ctx.stroke();
+    ell(ctx, 12.4, 4, 1.2, 0.7, '#5aa850', 0.4);
+    ell(ctx, 4, 4.4, 1.2, 0.7, '#5aa850', 0.4);
+  },
   coffee: (ctx) => {
     rbox(ctx, 3.4, 6, 7.4, 7, 1.6, '#eee6d6', 0.8);
     ell(ctx, 7.1, 6.4, 3.4, 1, '#4a2a18', 0.5, false);

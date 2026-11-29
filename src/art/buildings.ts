@@ -248,6 +248,63 @@ const DRAW: Record<string, Draw> = {
       lin(ctx, x, 14, x, 15, c2, 0.4);
     }
   },
+  bookshelf: (ctx, c1, c2) => {
+    rbox(ctx, 1, 0.6, 14, 14.8, 1.2, c1, 0.85);
+    for (const y of [5.4, 10.4]) lin(ctx, 1.4, y, 14.6, y, shade(c1, 0.6), 0.9);
+    const cols = ['#c04a4a', '#4a6fb0', '#d6a43a', '#4a8f5a', '#8a4fa8', '#c06a3a'];
+    for (const [row, y0] of [[0, 1.6], [1, 6.4], [2, 11.2]] as const) {
+      let x = 2;
+      for (let k = 0; k < 6 && x < 13.2; k++) {
+        const w = 1.3 + hash2(row, k) * 1.1;
+        rbox(ctx, x, y0 + hash2(k, row, 3) * 0.8, w, 3.4 - hash2(k, row, 3) * 0.8, 0.3, cols[(k + row * 2) % cols.length], 0.4);
+        x += w + 0.25;
+      }
+    }
+    bevel(ctx, 1, 0.6, 14, 14.8);
+    void c2;
+  },
+  fountain: (ctx, c1, c2) => {
+    ell(ctx, 8, 13, 7.4, 3, shade(c1, 0.8), 0.8);
+    ell(ctx, 8, 12.4, 6.4, 2.4, c2, 0.6, false);
+    rbox(ctx, 6.8, 5, 2.4, 7.4, 0.8, c1, 0.7);
+    ell(ctx, 8, 5, 3.6, 1.4, shade(c1, 1.1), 0.7);
+    ell(ctx, 8, 4.8, 2.8, 0.9, c2, 0.4, false);
+    for (const [dx, a] of [[-1, -0.5], [1, 0.5], [0, 0]] as const) {
+      ctx.beginPath();
+      ctx.moveTo(8, 4.4);
+      ctx.quadraticCurveTo(8 + dx * 2.6, 0.4, 8 + dx * 4.4 + a, 6.4);
+      ctx.strokeStyle = 'rgba(190,225,255,0.85)';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    }
+    gloss(ctx, 3.6, 12, 4, 0.6, 0.5);
+  },
+  scarecrow: (ctx, c1, c2) => {
+    lin(ctx, 8, 15, 8, 3.4, WOOD_DARK, 1.2);
+    lin(ctx, 3, 7, 13, 7, WOOD_DARK, 1.1);
+    poly(ctx, [5.6, 7, 10.4, 7, 11, 12, 5, 12], c2, 0.7, true);
+    for (const x of [2.4, 13.6]) lin(ctx, x, 6.6, x + (x < 8 ? 0.4 : -0.4), 9, '#d8c060', 0.8);
+    ell(ctx, 8, 4.2, 2.4, 2.4, '#e8d8a8', 0.7);
+    poly(ctx, [4.6, 3.6, 11.4, 3.6, 9.4, 0.8, 6.6, 0.8], c1, 0.6, true);
+    dot(ctx, 7.2, 4.2, 0.4, OUT);
+    dot(ctx, 8.8, 4.2, 0.4, OUT);
+  },
+  lamp_post: (ctx, c1, c2) => {
+    ell(ctx, 8, 15.2, 3.4, 0.8, 'rgba(0,0,0,0.25)', 0, false);
+    rbox(ctx, 6.4, 13, 3.2, 2.2, 0.6, c1, 0.6);
+    limb(ctx, 8, 13.4, 8, 3, c1, 1.3, 0.5);
+    rbox(ctx, 5.2, -2, 5.6, 6, 1.4, c1, 0.8);
+    rbox(ctx, 6.2, -1, 3.6, 4, 0.8, c2, 0.3, false);
+    poly(ctx, [8, -3, 10.4, -1.6, 5.6, -1.6], c1, 0.5);
+    gloss(ctx, 6.6, -0.4, 0.8, 2.4, 0.7);
+  },
+  banner: (ctx, c1, c2) => {
+    lin(ctx, 3, 15, 3, 0, WOOD_DARK, 1.2);
+    lin(ctx, 2.4, 0.6, 12.6, 0.6, '#c9a35a', 1.1);
+    poly(ctx, [3.4, 1, 12, 1, 12, 10.4, 7.6, 8.2, 3.4, 10.4], c1, 0.8, true);
+    ell(ctx, 7.7, 4.6, 2, 2, c2, 0.5, false);
+    lin(ctx, 3.6, 2, 11.8, 2, shade(c1, 1.3), 0.4);
+  },
   // --- bancadas, cada uma com silhueta própria
   campfire: (ctx) => {
     for (let k = 0; k < 8; k++) {

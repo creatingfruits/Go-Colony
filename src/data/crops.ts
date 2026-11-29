@@ -22,6 +22,9 @@ export const CROPS: Record<number, CropDef> = {
   8: { item: 'cotton', name: 'Algodão', grow: 7200, yield: 3, color: '#f4f1e6', shape: 'puff' },
   9: { item: 'flax', name: 'Linho', grow: 4200, yield: 3, color: '#6a8ee8', shape: 'flower' },
   10: { item: 'herb', name: 'Erva medicinal', grow: 3000, yield: 2, color: '#7ad88a', shape: 'flower' },
+  12: { item: 'berry', name: 'Arbusto de frutas', grow: 3000, yield: 4, color: '#b02a4a', shape: 'bush' },
+  13: { item: 'onion', name: 'Cebola', grow: 3800, yield: 3, color: '#e0d0a0', shape: 'root' },
+  14: { item: 'melon', name: 'Melão', grow: 9600, yield: 2, color: '#6ac060', shape: 'round' },
   /** Muda de árvore: vira árvore (marcada para cortar) ao crescer. */
   11: { item: 'wood', name: 'Árvores', grow: 6000, yield: 0, color: '#2f7d3a', shape: 'sapling' },
 };

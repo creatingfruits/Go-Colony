@@ -36,6 +36,7 @@ export const RECIPES: Recipe[] = [
   r('roast_potato', CAMPFIRE, { potato: 2, wood: 1 }, { roast_potato: 2 }, 50),
   r('roast_corn', CAMPFIRE, { corn: 2, wood: 1 }, { roast_corn: 2 }, 50),
   r('grill_fish', CAMPFIRE, { fish: 2, wood: 1 }, { grilled_fish: 2 }, 50),
+  r('steak_camp', CAMPFIRE, { meat: 2, wood: 1 }, { steak: 2 }, 50),
   r('charcoal', CAMPFIRE, { wood: 4 }, { charcoal: 2 }, 90),
   // Cozinha
   r('k_roast_potato', KITCHEN, { potato: 2 }, { roast_potato: 2 }, 35),
@@ -47,6 +48,12 @@ export const RECIPES: Recipe[] = [
   r('soup', KITCHEN, { pumpkin: 2 }, { soup: 2 }, 60),
   r('pie', KITCHEN, { pumpkin: 1, flour: 1 }, { pie: 2 }, 90),
   r('coffee', KITCHEN, { coffee_bean: 2 }, { coffee: 2 }, 45),
+  r('k_steak', KITCHEN, { meat: 2 }, { steak: 2 }, 35),
+  r('jerky', KITCHEN, { meat: 3 }, { jerky: 5 }, 55),
+  r('kebab', KITCHEN, { meat: 1, onion: 1 }, { kebab: 2 }, 60),
+  r('stew_meat', KITCHEN, { meat: 1, potato: 1, carrot: 1 }, { stew: 3 }, 85),
+  r('tea', KITCHEN, { herb: 2 }, { herbal_tea: 2 }, 45),
+  r('fruit_pie', KITCHEN, { berry: 3, flour: 1 }, { pie: 2 }, 80),
   // Moinho
   r('flour_wheat', MILL, { wheat: 2 }, { flour: 2 }, 40),
   r('flour_corn', MILL, { corn: 3 }, { flour: 2 }, 40),

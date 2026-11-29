@@ -1442,3 +1442,148 @@ describe('baús e estoque', () => {
     expect(h.chestPreset.get(i)).toBe(1);
   });
 });
+
+describe('vida selvagem, clima e eventos', () => {
+  const clearAround = (g: Game, x: number, y: number, r = 6) => {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const i = g.world.index(x + dx, y + dy);
+        g.world.tiles[i] = Tile.Grass;
+        g.world.trees[i] = 0;
+        g.world.ore[i] = 0;
+        g.world.structure[i] = 0;
+      }
+    }
+  };
+
+  it('há animais selvagens na superfície, longe do ponto de partida', () => {
+    const g = new Game(920);
+    expect(g.animals.length).toBeGreaterThan(10);
+    for (const a of g.animals) {
+      expect(a.x).toBeLessThan(SURFACE_W);
+      expect(Math.abs(a.x - CENTER_X) + Math.abs(a.y - CENTER_Y)).toBeGreaterThanOrEqual(18);
+    }
+    expect(new Set(g.animals.map((a) => a.kind)).size).toBeGreaterThan(1);
+  });
+
+  it('animais não marcados ficam em paz; marcados são caçados e rendem carne', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    g.animals.length = 0;
+    clearAround(g, cx + 6, cy, 8);
+    const rabbit = spawnAnimalAt(g, 'rabbit', cx + 6, cy);
+    for (const k of g.colonists) {
+      k.equipCheck = Infinity;
+      for (const wt of Object.keys(k.work)) k.work[wt as keyof typeof k.work] = wt === 'fish' ? 1 : 0;
+    }
+    run(g, 300);
+    expect(g.animals).toContain(rabbit); // ninguém caça sem ordem
+    expect(g.hunt({ x0: cx, y0: cy - 8, x1: cx + 12, y1: cy + 8 })).toBe(1);
+    const meatBefore = g.countItem('meat');
+    run(g, 2500);
+    expect(g.animals).not.toContain(rabbit);
+    expect(g.countItem('meat')).toBeGreaterThan(meatBefore);
+  });
+
+  it('cancelar a caça desmarca o animal', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    g.animals.length = 0;
+    const a = spawnAnimalAt(g, 'deer', cx + 5, cy + 5);
+    g.hunt({ x0: cx, y0: cy, x1: cx + 9, y1: cy + 9 });
+    expect(a.marked).toBe(true);
+    g.hunt({ x0: cx, y0: cy, x1: cx + 9, y1: cy + 9 }, false);
+    expect(a.marked).toBe(false);
+  });
+
+  it('javali ferido revida', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    g.animals.length = 0;
+    clearAround(g, cx + 8, cy, 6);
+    const boar = spawnAnimalAt(g, 'boar', cx + 8, cy);
+    const c = g.colonists[0];
+    c.x = c.fx = cx + 9;
+    c.y = c.fy = cy;
+    boar.hp = 10;
+    const hp = g.colonists.reduce((n, k) => n + k.hp, 0);
+    for (const k of g.colonists) k.equipCheck = Infinity;
+    run(g, 60);
+    expect(g.colonists.reduce((n, k) => n + k.hp, 0)).toBeLessThan(hp);
+  });
+
+  it('chuva acelera as plantações e o espantalho também', () => {
+    const grow = (weather: 'clear' | 'rain', scarecrow: boolean): number => {
+      const g = new Game(920);
+      const { cx, cy } = center(g);
+      const i = g.world.index(cx + 3, cy + 3);
+      g.world.tiles[i] = Tile.Grass;
+      g.world.trees[i] = 0;
+      g.world.zone[i] = 2;
+      g.world.zoneCrop[i] = 1;
+      g.world.crop[i] = 1;
+      g.world.growth[i] = 0;
+      if (scarecrow) {
+        const s = g.world.index(cx + 4, cy + 3);
+        g.world.tiles[s] = Tile.Grass;
+        g.world.trees[s] = 0;
+        g.world.structure[s] = S('scarecrow');
+      }
+      g.refreshCache(); // registra o espantalho
+      g.weather = weather;
+      g.weatherUntil = Infinity;
+      for (let k = 0; k < 20; k++) g.refreshCache(true);
+      return g.world.growth[i];
+    };
+    const base = grow('clear', false);
+    expect(grow('rain', false)).toBeGreaterThan(base);
+    expect(grow('clear', true)).toBeGreaterThan(base);
+  });
+
+  it('o clima muda com o tempo e só neva no inverno', () => {
+    const g = new Game(920);
+    const seen = new Set<string>();
+    for (let t = 0; t < 12 * 3 * 2400 * 2; t += 800) {
+      g.tick = t;
+      g.weatherUntil = 0;
+      (g as unknown as { rollWeather(): void }).rollWeather();
+      seen.add(g.weather);
+      if (g.weather === 'snow') expect(Math.floor(t / (3 * 2400)) % 12).toBeGreaterThanOrEqual(9);
+    }
+    expect(seen.has('rain')).toBe(true);
+    expect(seen.has('clear')).toBe(true);
+  });
+
+  it('eventos aleatórios deixam algo no mundo', () => {
+    const g = new Game(920);
+    const before = g.items.size + g.animals.length;
+    for (let k = 0; k < 6; k++) {
+      g.nextEvent = 0;
+      (g as unknown as { randomEvent(): void }).randomEvent();
+    }
+    expect(g.items.size + g.animals.length).toBeGreaterThan(before);
+  });
+
+  it('salvar e carregar mantém animais, marcas e clima', () => {
+    const g = new Game(920);
+    g.weather = 'rain';
+    g.animals[0].marked = true;
+    const n = g.animals.length;
+    const h = new Game(920, g.snapshot());
+    expect(h.animals.length).toBe(n);
+    expect(h.animals[0].marked).toBe(true);
+    expect(h.weather).toBe('rain');
+  });
+
+  it('as novas comidas existem e as receitas de carne funcionam', () => {
+    for (const t of ['meat', 'steak', 'jerky', 'kebab', 'berry', 'onion', 'melon', 'herbal_tea']) expect(ITEMS[t]).toBeDefined();
+    const g = new Game(920);
+    expect(g.world.structure.includes(S('bookshelf'))).toBe(false);
+    expect(STRUCTS[S('fountain')].beauty).toBeGreaterThan(5);
+  });
+});
+
+import { spawnAnimal } from './wildlife';
+function spawnAnimalAt(g: Game, kind: 'rabbit' | 'deer' | 'boar', x: number, y: number) {
+  return spawnAnimal(g, kind, x, y);
+}

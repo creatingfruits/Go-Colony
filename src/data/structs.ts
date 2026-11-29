@@ -68,6 +68,12 @@ add(b({ id: 29, key: 'rug', name: 'Tapete', cat: 'deco', cost: { cloth: 2 }, wor
 add(b({ id: 30, key: 'crystal_statue', name: 'Estátua de cristal', cat: 'deco', cost: { stone: 4, gem: 2 }, work: 70, hp: 100, beauty: 8, light: 3, c1: '#7ad8ff', c2: '#3a8ac8' }));
 add(b({ id: 31, key: 'lantern', name: 'Lanterna de cristal', cat: 'deco', cost: { plank: 1, gem: 1 }, work: 20, blocks: false, beauty: 3, light: 7, c1: '#7ad8ff', c2: '#a8743c' }));
 
+add(b({ id: 32, key: 'bookshelf', name: 'Estante de livros', cat: 'furniture', cost: { plank: 6 }, work: 35, hp: 40, beauty: 3, c1: '#8a5a2c', c2: '#c04a4a' }));
+add(b({ id: 33, key: 'fountain', name: 'Fonte', cat: 'deco', cost: { stone: 14 }, work: 80, hp: 80, beauty: 7, c1: '#8e939c', c2: '#6fb7ff' }));
+add(b({ id: 34, key: 'scarecrow', name: 'Espantalho', cat: 'deco', cost: { wood: 3, cloth: 1 }, work: 14, blocks: false, beauty: 1, c1: '#c8a050', c2: '#c04a4a' }));
+add(b({ id: 35, key: 'lamp_post', name: 'Poste de luz', cat: 'deco', cost: { plank: 1, coal: 1, ingot: 1 }, work: 25, blocks: false, beauty: 2, light: 7, c1: '#3a3a44', c2: '#ffd070' }));
+add(b({ id: 36, key: 'banner', name: 'Estandarte', cat: 'deco', cost: { cloth: 2, plank: 1 }, work: 15, blocks: false, beauty: 3, c1: '#b03a3a', c2: '#e8c060' }));
+
 // Mina: a entrada leva ao subsolo; a escada é criada junto com o mapa.
 add(b({ id: 60, key: 'mine_entrance', name: 'Entrada da mina', cat: 'mine', cost: { wood: 20, stone: 20 }, work: 140, blocks: false, hp: 300, light: 4, c1: '#5b5f66', c2: '#a8743c' }));
 add(b({ id: 61, key: 'stairs', name: 'Escada para a superfície', cat: 'mine', cost: {}, work: 1, blocks: false, hp: 9999, light: 4, hidden: true, c1: '#8a8f98', c2: '#5b5f66' }));
@@ -112,6 +118,7 @@ BREAKABLE[8] = 1;
 
 export const STRUCT_LIST: Buildable[] = Object.values(STRUCTS).filter((s) => !s.hidden);
 export const MINE_ENTRANCE = 60;
+export const SCARECROW_ID = 34;
 export const STAIRS = 61;
 export const STATION_IDS: number[] = STRUCT_LIST.filter((s) => s.station).map((s) => s.id);
 export const BED_IDS: number[] = STRUCT_LIST.filter((s) => s.comfort).map((s) => s.id);

@@ -19,7 +19,8 @@ export type TaskKind =
   | 'move'
   | 'chat'
   | 'chatwait'
-  | 'flee';
+  | 'flee'
+  | 'hunt';
 
 export interface Task {
   kind: TaskKind;
@@ -142,6 +143,32 @@ export interface Colonist {
   cloth: number;
 }
 
+export type Weather = 'clear' | 'rain' | 'snow';
+
+export type AnimalKind = 'rabbit' | 'deer' | 'boar';
+
+/** Animal selvagem: pode ser marcado para caça (carne e couro). */
+export interface Animal {
+  id: number;
+  kind: AnimalKind;
+  x: number;
+  y: number;
+  fx: number;
+  fy: number;
+  t: number;
+  facing: 1 | -1;
+  hp: number;
+  maxHp: number;
+  cd: number;
+  flash: number;
+  marked: boolean;
+  /** Passos de fuga que ainda aguenta antes de se cansar. */
+  panic: number;
+  /** Ticks parado, exausto. */
+  rest: number;
+  home: number;
+}
+
 export type EnemyKind = 'raider' | 'archer' | 'brute' | 'spider' | 'bat' | 'goblin' | 'golem';
 
 export interface Enemy {
@@ -222,6 +249,8 @@ export interface Snapshot {
   structHp: Array<[number, number]>;
   beds: Array<[number, number]>;
   chests: Array<[number, Item[]]>;
+  animals: Animal[];
+  weather: Weather;
   chestPreset: Array<[number, number]>;
   mineBuilt: boolean;
   workDone: Array<[number, number]>;
