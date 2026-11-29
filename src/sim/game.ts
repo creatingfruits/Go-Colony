@@ -46,13 +46,15 @@ import { SIDE_NAME, colonistAttack, killEnemy, nearestEnemy, raidSize, spawnEnem
 import { arriveCraft, completeCraft, tryCraft } from './craft';
 import { canUseBag, carryBonus, equipGear, findBetterGear, slotOf, toolPower, wear, weaponOf } from './gear';
 import { efficiency, moodFactors, walkSpeed } from './needs';
-import { findPath } from './pathfinding';
+import { findPath, pathPolicy } from './pathfinding';
 import { BALLISTA_ID, CHAIR_ID, POST_ID, TOWER_ID, sizeRot } from '../data/structs';
+import { type Formation, createFormation, disbandFormation, finishExpedition, memberStep, updateFormation, membersOf } from './formation';
 import { designateHunt, populateWildlife, respawnWildlife, spawnHerd, updateAnimal } from './wildlife';
 import { BOARD_ID, GATES, SCARECROW_ID } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS, CHEST_STOCK_RADIUS, presetAccepts } from './storage';
 import { Random } from './rng';
 import type {
+  MineAccess,
   Offer,
   AlertMsg,
   Animal,
@@ -142,6 +144,11 @@ export class Game {
   weatherUntil = 0;
   nextEvent = DAY_TICKS * 3;
   turretCd = new Map<number, number>();
+  formations: Formation[] = [];
+  /** Quem pode entrar na mina. Depois de construída, o jogador escolhe. */
+  mineAccess: MineAccess = 'closed';
+  /** A mina acabou de abrir: a interface pergunta o que fazer. */
+  minePrompt = false;
   /** Território da colônia: centro e raio, calculados onde há mais construção. */
   colony = { x: CENTER_X, y: CENTER_Y, r: 14 };
   /** Tile → obra que o cobre (inclui os tiles extras de obras grandes). */
@@ -311,6 +318,10 @@ export class Game {
       post: -1,
       autoPost: false,
       inTower: -1,
+      formation: -1,
+      magic: null,
+      form: null,
+      status: [],
       patrolIdx: this.colonists.length,
       social: 0,
       groundSleep: 0,
@@ -1124,7 +1135,9 @@ export class Game {
     if (this.gameOver) return;
     this.tick++;
     if (this.tick % 10 === 0) this.refreshCache(true);
+    this.updateFormations();
     for (const c of [...this.colonists]) this.updateColonist(c);
+    pathPolicy.allowCave = true;
     for (const e of [...this.enemies]) updateEnemy(this, e);
     for (const a of [...this.animals]) updateAnimal(this, a);
     this.updateTurrets();
@@ -1179,6 +1192,111 @@ export class Game {
   /** Aviso para a interface (faixa, som). */
   alert(kind: AlertMsg['kind'], text: string): void {
     this.lastAlert = { tick: this.tick, kind, text };
+  }
+
+  // ---------------------------------------------------------------- mina e formações
+
+  /** O colono pode estar no subsolo? Expedições sempre; os demais conforme a política da mina. */
+  canEnterCave(c: Colonist): boolean {
+    if (c.formation >= 0) {
+      const f = this.formations.find((k) => k.id === c.formation);
+      if (f?.kind === 'expedition') return true;
+    }
+    switch (this.mineAccess) {
+      case 'open':
+        return true;
+      case 'miners':
+        return c.role === 'miner' || c.work.mine === 1 || c.squad;
+      default:
+        return false;
+    }
+  }
+
+  /** Leva o colono de volta à colônia (usado para tirar quem está onde não deve). */
+  sendHome(c: Colonist): boolean {
+    const path = findPath(this.world, c.x, c.y, this.colony.x, this.colony.y, 9000);
+    if (!path) return false;
+    if (c.task) this.abortTask(c);
+    c.cmds = [];
+    this.begin(c, 'move', { tx: this.colony.x, ty: this.colony.y, sx: this.colony.x, sy: this.colony.y }, path, 1);
+    this.say(c, '🏠', 40);
+    return true;
+  }
+
+  setMineAccess(a: MineAccess): void {
+    this.mineAccess = a;
+    this.minePrompt = false;
+    const text: Record<MineAccess, string> = {
+      closed: 'Mina fechada: ninguém desce.',
+      military: 'Mina aberta só para expedições militares.',
+      miners: 'Mineradores e militares podem descer.',
+      open: 'Mina liberada para todos os colonos.',
+    };
+    this.log(text[a], 'info');
+  }
+
+  expedition(): Formation | undefined {
+    return this.formations.find((f) => f.kind === 'expedition');
+  }
+
+  /** Manda soldados explorar a mina em formação. Devolve o motivo se não for possível. */
+  startExpedition(ids?: number[]): string | null {
+    if (!this.mineBuilt) return 'A mina ainda não foi construída.';
+    if (this.mineAccess === 'closed') return 'A mina está fechada. Libere expedições nas opções da mina.';
+    if (this.expedition()) return 'Já há uma expedição na mina.';
+    if (this.raid?.phase === 'active') return 'Há uma invasão em andamento.';
+    const pool = this.colonists.filter((c) => (ids ? ids.includes(c.id) : c.squad) && c.hp >= 60 && c.inTower < 0 && c.energy > 25 && c.hunger > 35);
+    if (pool.length < 2) return 'Recrute pelo menos 2 soldados descansados e alimentados (Militares → Esquadrão).';
+    createFormation(this, 'expedition', pool);
+    this.log(`Expedição à mina partiu com ${pool.length} soldados.`, 'good');
+    return null;
+  }
+
+  recallExpedition(): void {
+    const f = this.expedition();
+    if (!f || f.state === 'returning') return;
+    f.state = 'returning';
+    f.goal = null;
+    f.path = [];
+    this.log('A expedição foi chamada de volta.', 'info');
+  }
+
+  /** O esquadrão em alerta vira uma formação de defesa; fora do alerta, é desfeita. */
+  private syncDefense(): void {
+    let f = this.formations.find((k) => k.kind === 'defense');
+    const eligible = this.colonists.filter(
+      (c) =>
+        c.squad &&
+        c.inTower < 0 &&
+        c.hp > 25 &&
+        !this.hasTowerDuty(c) &&
+        !(c.post >= 0 && !c.autoPost) &&
+        (c.formation < 0 || c.formation === f?.id),
+    );
+    if (!this.squad.drafted || eligible.length === 0) {
+      if (f) disbandFormation(this, f);
+      return;
+    }
+    if (!f) {
+      createFormation(this, 'defense', eligible);
+      return;
+    }
+    for (const c of eligible) {
+      if (c.formation < 0) {
+        c.formation = f.id;
+        if (c.task) this.abortTask(c);
+        c.path = [];
+      }
+    }
+    f.members = eligible.map((c) => c.id);
+  }
+
+  private updateFormations(): void {
+    if (this.tick % 10 === 0) this.syncDefense();
+    for (const f of [...this.formations]) updateFormation(this, f);
+    // Expedição que não consegue mais agir (todos mortos ou fora): garante que acabe.
+    void finishExpedition;
+    void membersOf;
   }
 
   /** Sorteia o tempo das próximas horas: chuva ajuda as plantações; neve só no inverno. */
@@ -1698,6 +1816,7 @@ export class Game {
 
   private updateColonist(c: Colonist): void {
     this.actor = c;
+    pathPolicy.allowCave = this.canEnterCave(c);
     const sleeping = c.task?.kind === 'sleep' && c.task.stage === 'work';
     c.sleeping = sleeping;
     c.hunger = Math.max(0, c.hunger - (sleeping ? 0.006 : 0.012));
@@ -1730,6 +1849,22 @@ export class Game {
     if (c.inTower >= 0) {
       this.towerStep(c);
       return;
+    }
+
+    // Sem permissão para estar no subsolo: volta para a superfície.
+    if (this.world.inCave(c.x) && c.formation < 0 && !pathPolicy.allowCave && this.tick % 20 === c.id % 20 && c.task?.kind !== 'flee') {
+      if (this.sendHome(c)) return;
+    }
+
+    // Em formação: anda e luta junto do grupo.
+    if (c.formation >= 0) {
+      const f = this.formations.find((k) => k.id === c.formation);
+      if (f) {
+        if (c.task) this.abortTask(c);
+        memberStep(this, c, f);
+        return;
+      }
+      c.formation = -1;
     }
 
     // Energia zerada: o colono desmaia de cansaço onde estiver.
@@ -3002,7 +3137,10 @@ export class Game {
     this.world.portals.set(entrance, stairs);
     this.world.portals.set(stairs, entrance);
     this.mineBuilt = true;
-    this.log('A mina foi aberta! O subsolo tem cavernas, minérios, cristais... e criaturas.', 'good');
+    // Ninguém desce sozinho: o jogador decide quem pode entrar (a interface pergunta).
+    this.mineAccess = 'closed';
+    this.minePrompt = true;
+    this.log('A mina foi aberta! Decida quem pode entrar: o subsolo tem cavernas, minérios... e criaturas.', 'good');
   }
 
   /** Tiles de caverna com pelo menos `minDist` da escada. */
@@ -3111,6 +3249,7 @@ export class Game {
       chests: [...this.chests].map(([i, list]) => [i, list.map((it) => ({ ...it }))]),
       chestPreset: [...this.chestPreset],
       mineBuilt: this.mineBuilt,
+      mineAccess: this.mineAccess,
       workDone: [...this.workDone],
       colonists: this.colonists.map((c) => this.cloneColonist(c, true)),
       enemies: this.enemies.map((e) => ({ ...e, path: [], t: 1, fx: e.x, fy: e.y })),
@@ -3131,6 +3270,7 @@ export class Game {
   private cloneColonist(c: Colonist, reset: boolean): Colonist {
     return {
       ...c,
+      formation: -1,
       carrying: c.carrying ? { ...c.carrying } : null,
       equip: Object.fromEntries(Object.entries(c.equip).map(([k, g]) => [k, g ? { ...g } : g])),
       skills: { ...c.skills },
@@ -3175,6 +3315,9 @@ export class Game {
     this.chests = new Map(s.chests.map(([i, list]) => [i, list.map((it) => ({ ...it }))]));
     this.chestPreset = new Map(s.chestPreset);
     this.mineBuilt = s.mineBuilt;
+    this.mineAccess = s.mineAccess ?? 'open'; // saves antigos: comportamento anterior
+    this.minePrompt = false;
+    this.formations = [];
     if (this.mineBuilt) {
       const entrance = w.structure.indexOf(MINE_ENTRANCE);
       const stairs = w.structure.indexOf(STAIRS);

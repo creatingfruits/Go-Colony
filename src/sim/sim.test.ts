@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { canRotate } from '../data/structs';
 import { CROPS, ITEMS, RECIPES, STATION_IDS, STATION_WORK, STRUCTS } from '../data/defs';
 import { DAY_TICKS, Game, formatDate, hourOf, ticksPerSecond } from './game';
+import type { Colonist } from './types';
 import { damageColonist, damageStruct, killEnemy } from './combat';
 import { commandOptions } from './commands';
 import { efficiency, moodFactors } from './needs';
-import { findPath } from './pathfinding';
+import { findPath, pathPolicy } from './pathfinding';
+import { power, rankMembers } from './formation';
 import { canUseBag, carryBonus, findBetterGear } from './gear';
 import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H, SURFACE_W, Tile, generateWorld } from './world';
 
@@ -1200,6 +1202,7 @@ describe('mina e subsolo', () => {
     g.world.portals.set(entrance, w.index(STAIRS_X, STAIRS_Y));
     g.world.portals.set(w.index(STAIRS_X, STAIRS_Y), entrance);
     g.mineBuilt = true;
+    g.mineAccess = 'open';
     // Parede de rocha mais próxima da escada, colada num tile de caverna.
     let wall = -1;
     let best = Infinity;
@@ -2592,4 +2595,220 @@ describe('girar construções', () => {
     expect(w.rot[a]).toBe(0);
     expect(w.structure[a + w.width]).toBe(0);
   });
+});
+
+describe('acesso à mina, expedições e formações', () => {
+  const openMine = (g: Game): void => {
+    const w = g.world;
+    for (let r = 8; r < 60; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = CENTER_X + dx;
+          const y = CENTER_Y + dy;
+          if (x < 2 || y < 2 || x >= SURFACE_W - 2 || y >= SURFACE_H - 2) continue;
+          const i = w.index(x, y);
+          if (w.tiles[i] === Tile.Water || w.tiles[i] === Tile.Stone || w.tiles[i] === Tile.Shallow || w.trees[i]) continue;
+          if (findPath(w, CENTER_X, CENTER_Y, x, y) === null) continue;
+          w.structure[i] = S('mine_entrance');
+          const st = w.index(STAIRS_X, STAIRS_Y);
+          w.portals.set(i, st);
+          w.portals.set(st, i);
+          g.mineBuilt = true;
+          return;
+        }
+      }
+    }
+    throw new Error('sem lugar para a mina');
+  };
+  const soldiers = (g: Game, n: number, bow = 0): Colonist[] => {
+    const out = g.colonists.slice(0, n);
+    out.forEach((c, k) => {
+      c.squad = true;
+      c.equipCheck = Infinity;
+      c.stashAt = Infinity;
+      c.hp = 100;
+      c.equip.weapon = k < bow ? { type: 'bow', dur: 500 } : { type: 'sword', dur: 500 };
+      c.equip.body = { type: 'iron_armor', dur: 500 };
+    });
+    for (const k of g.colonists.slice(n)) {
+      k.squad = false;
+      for (const wt of Object.keys(k.work)) k.work[wt as keyof typeof k.work] = 0;
+    }
+    return out;
+  };
+
+  it('depois de construída, a mina começa fechada e a interface é avisada; a escolha vale na hora', () => {
+    const g = new Game(920);
+    expect(g.mineAccess).toBe('closed');
+    const w = g.world;
+    const { cx, cy } = center(g);
+    void cx;
+    void cy;
+    openMine(g);
+    (g as unknown as { openMine(i: number): void }).openMine(w.structure.indexOf(S('mine_entrance')));
+    expect(g.minePrompt).toBe(true);
+    expect(g.mineAccess).toBe('closed');
+    g.setMineAccess('military');
+    expect(g.minePrompt).toBe(false);
+    expect(g.mineAccess).toBe('military');
+  });
+
+  it('fechada, ninguém desce; quem estava lá embaixo volta sozinho', () => {
+    const g = new Game(920);
+    openMine(g);
+    const c = g.colonists[0];
+    for (const k of g.colonists) {
+      k.equipCheck = Infinity;
+      k.stashAt = Infinity;
+      if (k !== c) k.x = k.fx = 5;
+    }
+    // Sem permissão, o subsolo é inalcançável para o colono.
+    pathPolicy.allowCave = g.canEnterCave(c);
+    expect(findPath(g.world, c.x, c.y, STAIRS_X, STAIRS_Y + 2)).toBeNull();
+    pathPolicy.allowCave = true;
+    expect(findPath(g.world, c.x, c.y, STAIRS_X, STAIRS_Y + 2)).not.toBeNull();
+    // Colono dentro da caverna com a mina fechada: é mandado para casa.
+    c.x = c.fx = STAIRS_X;
+    c.y = c.fy = STAIRS_Y + 2;
+    run(g, 1500, undefined, 50);
+    expect(g.world.inCave(c.x)).toBe(false);
+  });
+
+  it('as políticas: fechada, só militares, mineradores, todos', () => {
+    const g = new Game(920);
+    const miner = g.colonists.find((c) => c.role === 'miner') ?? g.spawnColonist('miner')!;
+    const farmer = g.spawnColonist('farmer')!;
+    farmer.squad = false;
+    miner.squad = false;
+    miner.work.mine = 1;
+    farmer.work.mine = 3;
+    g.mineAccess = 'closed';
+    expect(g.canEnterCave(miner)).toBe(false);
+    g.mineAccess = 'military';
+    expect(g.canEnterCave(miner)).toBe(false);
+    g.mineAccess = 'miners';
+    expect(g.canEnterCave(miner)).toBe(true);
+    expect(g.canEnterCave(farmer)).toBe(false);
+    g.mineAccess = 'open';
+    expect(g.canEnterCave(farmer)).toBe(true);
+  });
+
+  it('expedição: exige mina aberta, soldados prontos e escolhe o que fazer com poucos', () => {
+    const g = new Game(920);
+    expect(g.startExpedition()).toMatch(/construída/);
+    openMine(g);
+    expect(g.startExpedition()).toMatch(/fechada/);
+    g.setMineAccess('military');
+    soldiers(g, 1);
+    expect(g.startExpedition()).toMatch(/pelo menos 2/);
+    soldiers(g, 3);
+    expect(g.startExpedition()).toBeNull();
+    expect(g.expedition()?.members).toHaveLength(3);
+    expect(g.startExpedition()).toMatch(/Já há/);
+  });
+
+  it('a formação põe os fortes de corpo a corpo na frente e os arqueiros atrás, os mais fracos por último', () => {
+    const g = new Game(920);
+    const s = soldiers(g, 5, 2);
+    // s[0], s[1] arqueiros; s[2], s[3], s[4] espadachins
+    s[2].hp = 100;
+    s[3].hp = 70;
+    s[4].hp = 100;
+    s[3].equip.body = undefined;
+    s[0].hp = 100;
+    s[1].hp = 40; // arqueiro fraco
+    const order = rankMembers(s).map((c) => c.id);
+    const front = order.slice(0, 3);
+    const back = order.slice(3);
+    expect(front.sort()).toEqual([s[2].id, s[3].id, s[4].id].sort());
+    expect(back).toEqual([s[0].id, s[1].id]); // o arqueiro mais forte antes do mais fraco
+    expect(rankMembers(s)[0].id).toBe(s[4].id === order[0] ? s[4].id : s[2].id); // o mais forte lidera
+    expect(power(s[2])).toBeGreaterThan(power(s[3]));
+  });
+
+  it('a expedição se reúne, desce em formação, explora e volta trazendo o que achou', () => {
+    const g = new Game(920);
+    openMine(g);
+    g.setMineAccess('military');
+    const sol = soldiers(g, 4, 1);
+    for (const e of g.enemies.filter((k) => k.cave)) e.hp = 0, e.maxHp = 1;
+    g.enemies = g.enemies.filter((e) => !e.cave);
+    expect(g.startExpedition()).toBeNull();
+    const f = g.expedition()!;
+    const states = new Set<string>();
+    let inCave = 0;
+    run(g, 4500, () => {
+      const cur = g.expedition();
+      if (cur) states.add(cur.state);
+      inCave = Math.max(inCave, sol.filter((c) => g.world.inCave(c.x)).length);
+      for (const c of sol) {
+        c.hunger = Math.max(c.hunger, 60);
+        c.energy = 100;
+      }
+    }, 5);
+    expect(states.has('descending')).toBe(true);
+    expect(states.has('exploring')).toBe(true);
+    expect(inCave).toBeGreaterThanOrEqual(3);
+    // Coloca loot no caminho e chama de volta: o grupo volta e o loot aparece na superfície.
+    if (g.expedition()) {
+      g.expedition()!.loot.gem = 3;
+      g.recallExpedition();
+      run(g, 4000, () => {
+        for (const c of sol) c.hunger = 100;
+      }, 5);
+    }
+    expect(g.expedition()).toBeUndefined();
+    expect(sol.every((c) => c.formation === -1)).toBe(true);
+    expect(sol.every((c) => !g.world.inCave(c.x))).toBe(true);
+    expect(g.formations.includes(f)).toBe(false);
+  }, 20000);
+
+  it('em alerta, o esquadrão vira formação de defesa: linha de frente ataca, arqueiros ficam atrás e todos focam o mesmo alvo', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const w = g.world;
+    for (let dy = -14; dy <= 14; dy++) for (let dx = -20; dx <= 20; dx++) {
+      const i = w.index(cx + dx, cy + dy);
+      w.tiles[i] = Tile.Grass;
+      w.trees[i] = 0;
+      w.structure[i] = 0;
+      w.anchor[i] = 0;
+    }
+    const sol = soldiers(g, 5, 2);
+    g.enemies.length = 0;
+    g.items.clear();
+    g.placeItem('arrow', 80, cx - 4, cy);
+    g.setStance('defend');
+    g.setRally(cx - 2, cy);
+    g.setDrafted(true);
+    run(g, 40, undefined, 50);
+    const f = g.formations.find((k) => k.kind === 'defense');
+    expect(f).toBeDefined();
+    expect(f!.members).toHaveLength(5);
+    const foes = [0, 1, 2].map((k) => g.spawnEnemy(cx + 14, cy - 3 + k * 3, 'raider'));
+    let minArcher = 99;
+    let minMelee = 99;
+    let focus = new Set<number>();
+    run(g, 140, () => {
+      const alive = g.enemies.filter((e) => !e.cave);
+      if (alive.length === 0) return;
+      focus.add(f!.target);
+      for (const c of sol) {
+        const d = Math.min(...alive.map((e) => Math.abs(e.x - c.x) + Math.abs(e.y - c.y)));
+        if (c.equip.weapon?.type === 'bow') minArcher = Math.min(minArcher, d);
+        else minMelee = Math.min(minMelee, d);
+      }
+    }, 2);
+    expect(foes.some((e) => e.hp < e.maxHp || !g.enemies.includes(e))).toBe(true);
+    expect(minMelee).toBeLessThanOrEqual(2); // a linha de frente chegou ao inimigo
+    expect(minArcher).toBeGreaterThanOrEqual(minMelee); // arqueiros nunca passam à frente
+    focus.delete(-1);
+    expect(focus.size).toBeGreaterThanOrEqual(1);
+    // Dispensar desfaz a formação.
+    g.setDrafted(false);
+    run(g, 20);
+    expect(g.formations.some((k) => k.kind === 'defense')).toBe(false);
+    expect(sol.every((c) => c.formation === -1)).toBe(true);
+  }, 20000);
 });

@@ -130,6 +130,9 @@ function astar(
  * Menor caminho em grade. Entre superfície e subsolo o trajeto passa pelo portal
  * (entrada da mina ↔ escada): planeja-se até ele e depois do outro lado.
  */
+/** Política de quem está andando agora: sem permissão, o subsolo é terra proibida (só se sai dele). */
+export const pathPolicy = { allowCave: true };
+
 export function findPath(
   world: World,
   sx: number,
@@ -139,6 +142,7 @@ export function findPath(
   maxNodes = 6000,
   opts: PathOptions = {},
 ): number[] | null {
+  if (!pathPolicy.allowCave && tx >= SURFACE_W) return null;
   if (world.portals.size > 0 && sx >= SURFACE_W !== tx >= SURFACE_W) {
     const w = world.width;
     for (const [a, b] of world.portals) {

@@ -102,6 +102,48 @@ export type Command =
 /** Postura do esquadrão em alerta: segura o ponto, defende a área ou persegue qualquer invasor. */
 export type Stance = 'hold' | 'defend' | 'charge';
 
+/** Elementos de afinidade mágica. */
+export type Element = 'fire' | 'ice' | 'storm' | 'nature' | 'light' | 'shadow';
+/** Linhagens raras: necromante (ergue mortos), invocador (convoca aliados), metamorfo (vira criaturas). */
+export type Archetype = 'none' | 'necromancer' | 'summoner' | 'shapeshifter';
+export type StatusKind = 'frozen' | 'burn' | 'root' | 'fear' | 'slow' | 'haste' | 'bless' | 'ward' | 'regen' | 'weak';
+
+/** Efeito temporário (gelo, queimadura, bênção...) em colono, inimigo ou aliado. */
+export interface Status {
+  kind: StatusKind;
+  until: number;
+  power: number;
+}
+
+export interface MageData {
+  affinity: Element;
+  archetype: Archetype;
+  /** Papel em combate: ataque (retaguarda) ou suporte/cura (meio da formação). */
+  role: 'attack' | 'support';
+  mana: number;
+  maxMana: number;
+  /** Magias conhecidas (ids de data/spells). */
+  spells: string[];
+  /** Tick em que cada magia fica pronta de novo. */
+  cd: Record<string, number>;
+  /** Lançou algo neste tick (animação). */
+  casting: boolean;
+  /** Está meditando para recuperar mana. */
+  meditating: boolean;
+  level: number;
+}
+
+/** Forma assumida por um metamorfo: usa a vida e os golpes da criatura. */
+export interface ShapeForm {
+  kind: string;
+  hp: number;
+  maxHp: number;
+  until: number;
+}
+
+/** Quem pode descer à mina: ninguém, só expedições militares, mineradores (e militares) ou todos. */
+export type MineAccess = 'closed' | 'military' | 'miners' | 'open';
+
 export interface Squad {
   /** Alerta: soldados vão ao ponto/postos e lutam. Desligado, eles vivem normalmente. */
   drafted: boolean;
@@ -165,6 +207,13 @@ export interface Colonist {
   autoPost: boolean;
   /** Torre em que está guarnecendo (tile), ou -1. */
   inTower: number;
+  /** Formação (esquadrão em marcha ou defesa) a que pertence, ou -1. */
+  formation: number;
+  /** Dados de mago (null = não é mago). */
+  magic: MageData | null;
+  /** Forma de criatura (metamorfo) ou null. */
+  form: ShapeForm | null;
+  status: Status[];
   /** Próximo ponto da ronda. */
   patrolIdx: number;
   social: number;
@@ -312,6 +361,7 @@ export interface Snapshot {
   weather: Weather;
   raid: RaidAlert | null;
   autoDrafted: boolean;
+  mineAccess?: MineAccess;
   offers: Offer[];
   recruitQueue: Array<{ at: number; role: Role }>;
   recruitCd: number;
