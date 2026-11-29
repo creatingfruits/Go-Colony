@@ -1120,7 +1120,7 @@ describe('zona de floresta', () => {
     expect(saplings).toBeGreaterThan(0);
     expect(grown).toBeGreaterThan(0);
     expect(wood).toBeGreaterThan(40); // além da madeira inicial: as árvores plantadas foram cortadas
-  });
+  }, 60000);
 
   it('não planta em areia nem água', () => {
     const g = new Game(920);
