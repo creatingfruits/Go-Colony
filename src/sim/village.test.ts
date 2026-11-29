@@ -113,3 +113,18 @@ describe('habitantes das aldeias', () => {
     expect(g.npcs.filter((n) => n.village !== v.id && g.activeVillages.has(n.village))).toHaveLength(0);
   }, 60000);
 });
+
+describe('terreno das aldeias', () => {
+  it('o jogador não demole nem constrói sobre construções de aldeias', () => {
+    const g = new Game(920);
+    const v = g.villages[0];
+    let owned = -1;
+    for (let i = 0; i < g.world.structure.length && owned < 0; i++) if (g.world.structure[i] && g.villageAt[i] === v.id) owned = i;
+    expect(owned).toBeGreaterThan(-1);
+    expect(g.demolish(owned)).toBe(false);
+    expect(g.world.structure[owned]).not.toBe(0);
+    const x = owned % g.world.width;
+    const y = Math.floor(owned / g.world.width);
+    expect(g.placementTiles(1, x, y)).toBeNull();
+  });
+});

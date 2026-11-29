@@ -731,6 +731,7 @@ export class Game {
     i = w.anchorOf(i);
     const kind = w.structure[i];
     if (!kind || kind === MINE_ENTRANCE || kind === STAIRS) return false;
+    if (this.villageAt[i] !== 0) return false; // construções de aldeias não se demolem
     for (const t of w.footprint(i)) {
       w.structure[t] = 0;
       w.anchor[t] = 0;
@@ -859,7 +860,7 @@ export class Game {
         const ty = y + dy;
         if (!w.inBounds(tx, ty) || w.inCave(tx) !== w.inCave(x)) return null;
         const i = w.index(tx, ty);
-        if (this.bpCover.has(i)) return null;
+        if (this.bpCover.has(i) || this.villageAt[i] !== 0) return null; // terreno de aldeia é de outro povo
         if (isFloor) {
           const t = w.tiles[i];
           if (t === Tile.Water || t === Tile.Shallow || t === Tile.Stone || w.trees[i] || w.floor[i] === kind - FLOOR_BASE) return null;

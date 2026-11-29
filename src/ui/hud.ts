@@ -218,6 +218,7 @@ export class Hud {
     $('banner-x').addEventListener('click', () => this.setTool(null));
     $('banner-rot').addEventListener('click', () => this.rotateTool());
     $('alertbar').addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('[data-open-letters]')) return this.openLetters();
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')?.dataset.go;
       const g = this.game;
       const v = this.view();
@@ -1529,7 +1530,10 @@ export class Hud {
     let cls = '';
     if (g.raid?.phase === 'warning') {
       const secs = Math.max(0, Math.ceil((g.raid.at - g.tick) / ticksPerSecond(g.speed)));
-      html = `<span>⚠️ Batedores no <b>${SIDE_NAME[g.raid.side].toUpperCase()}</b> · invasão em ${secs}s</span><button data-go="look">Ver</button>`;
+      const sv = g.raid.village ? g.villages[g.raid.village - 1] : null;
+      html = sv
+        ? `<span>🏰 Exército de <b>${sv.name}</b> cerca o <b>${SIDE_NAME[g.raid.side].toUpperCase()}</b> · ataque em ${secs}s</span><button data-go="look">Ver</button><button data-open-letters="1">✉️ Ultimato</button>`
+        : `<span>⚠️ Batedores no <b>${SIDE_NAME[g.raid.side].toUpperCase()}</b> · invasão em ${secs}s</span><button data-go="look">Ver</button>`;
       cls = 'warn';
     } else if (g.raid?.phase === 'active' && foes > 0) {
       const soldiers = g.colonists.filter((c) => c.squad).length;

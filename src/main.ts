@@ -1,5 +1,6 @@
 import { playFx, setAudioState, unlockSound } from './ui/audio';
 import { settings } from './ui/settings';
+import { startVillageSiege } from './sim/siege';
 import { TILE } from './art/sprites';
 import { seasonOf } from './sim/common';
 import * as art from './art/sprites';
@@ -143,7 +144,7 @@ async function boot(): Promise<void> {
     if (now - lastAudio < 500) return;
     lastAudio = now;
     setAudioState({
-      raid: game.raid?.phase === 'active',
+      raid: game.raid?.phase === 'active' || (!!game.raid?.village && game.raid.phase === 'warning'),
       cave: camera.layer === 'cave',
       night: game.isNightNow(),
       season: seasonOf(game.tick),
@@ -184,6 +185,10 @@ async function boot(): Promise<void> {
       camera,
       ui,
       hud,
+      siege(id: number) {
+        const v = game.villages[id - 1];
+        if (v) startVillageSiege(game, v, 1);
+      },
       advance(ticks: number) {
         for (let i = 0; i < ticks; i++) game.step();
       },
