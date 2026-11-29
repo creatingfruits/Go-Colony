@@ -33,6 +33,7 @@ import {
   type Rect,
   type TaskKind,
 } from '../sim/game';
+import { CHEST_ID, CHEST_SLOTS } from '../sim/storage';
 import { Tile } from '../sim/world';
 import type { Camera } from './camera';
 import { Effects } from './effects';
@@ -284,6 +285,22 @@ export class Renderer {
               ctx.ellipse(wx + 8, wy + (def.key === 'torch' ? 4 : 11), 2.6, 2, 0, 0, Math.PI * 2);
               ctx.fill();
               if (Math.random() < 0.035) this.effects.consume([{ k: 'hit', x: x + 0.5, y: y + 0.4, mat: 'smelt' }]);
+            }
+          }
+          if (s === CHEST_ID) {
+            // Enchimento do baú (barrinha) e, se for pessoal, o dono.
+            const n = game.chests.get(i)?.length ?? 0;
+            if (n > 0) this.bar(wx + 3, wy + 2.5, TILE - 6, n / CHEST_SLOTS, n >= CHEST_SLOTS ? '#ff6a5a' : '#8fd0ff');
+            const co = game.chestOwner(i);
+            const cc = co >= 0 ? byId.get(co) : undefined;
+            if (cc) {
+              ctx.beginPath();
+              ctx.arc(wx + 13, wy + 2.4, 1.6, 0, Math.PI * 2);
+              ctx.fillStyle = this.lookOf(cc).shirt;
+              ctx.fill();
+              ctx.lineWidth = 0.6;
+              ctx.strokeStyle = '#fff';
+              ctx.stroke();
             }
           }
           const owner = def.comfort ? game.bedOwner.get(i) : undefined;

@@ -17,6 +17,7 @@ import { ENEMY_TYPES } from '../sim/combat';
 import { commandOptions } from '../sim/commands';
 import { CHOP_WORK, MINE_WORK, skillLevel, taskLabel, type Colonist, type Game } from '../sim/game';
 import { efficiency } from '../sim/needs';
+import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { Tile } from '../sim/world';
 
 export interface CardAction {
@@ -184,6 +185,16 @@ function tileCard(game: Game, idx: number): Card {
       if (boc) actions.push({ label: '🔓 Liberar cama', act: 'releaseBed', danger: true });
       else if (game.colonists.length) actions.push({ label: '🛏️ Atribuir a…', act: 'assignBed' });
     }
+    if (game.isChest(idx)) {
+      const list = game.chests.get(idx) ?? [];
+      const owner = game.chestOwner(idx);
+      const oc = owner >= 0 ? game.colonists.find((k) => k.id === owner) : undefined;
+      lines.push(['Tipo', owner >= 0 ? `Pessoal de ${oc?.name ?? '—'}` : game.cache.store.includes(idx) ? 'Baú de estoque' : 'Avulso (fora de estoque)']);
+      lines.push(['Ocupação', `${list.length}/${CHEST_SLOTS} pilhas`]);
+      const top = list.slice(0, 3).map((it) => `${it.count}× ${ITEMS[it.type].name}`).join(', ');
+      if (top) lines.push(['Contém', top + (list.length > 3 ? '…' : '')]);
+      actions.push({ label: '📦 Abrir baú', act: 'openChest' });
+    }
     if (def.station) {
       lines.push(['Trabalho', WORK_NAME[STATION_WORK[struct]]]);
       const bills = game.bills.get(idx)?.length ?? 0;
@@ -253,7 +264,7 @@ function tileCard(game: Game, idx: number): Card {
     }
   }
   if (w.zone[idx]) {
-    const z = w.zone[idx] === 1 ? 'Zona de estoque' : `Fazenda: ${CROPS[w.zoneCrop[idx]]?.name ?? '—'}`;
+    const z = w.zone[idx] === 1 ? `Zona de estoque (${STOCK_PRESETS[w.zoneCrop[idx]]?.name ?? 'Tudo'})` : `Fazenda: ${CROPS[w.zoneCrop[idx]]?.name ?? '—'}`;
     title ||= z;
     icon ||= w.zone[idx] === 1 ? '📦' : '🌾';
     lines.push(['Zona', z]);

@@ -25,6 +25,7 @@ import {
 } from '../data/defs';
 import type { Camera } from '../render/camera';
 import { commandOptions, issueCommand } from '../sim/commands';
+import { stackMax, isGear } from '../data/defs';
 import { hasIngredients, recipeCost, recipeTitle } from '../sim/craft';
 import {
   TICKS_PER_MONTH,
@@ -37,12 +38,16 @@ import {
   type Game,
 } from '../sim/game';
 import { efficiency } from '../sim/needs';
+import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { describe, inspectAt, type Card } from './inspect';
+import { floorIcon, heldIcon, itemIcon, structIcon } from './icons';
 import { sameTool, toolLabel, ui, type Tool } from './state';
 
 interface MenuItem {
   label: string | (() => string);
   icon?: string;
+  /** Imagem do sprite (tem prioridade sobre o emoji). */
+  sprite?: string;
   hint?: string;
   run: () => void;
   active?: () => boolean;
@@ -96,6 +101,19 @@ const BUILD_ICON: Record<string, string> = {
   floor_brick: '🟥',
 };
 
+const PAGE_TITLE: Record<string, string> = {
+  orders: 'PEDIDOS',
+  build: 'CONSTRUIR',
+  'b-wall': 'PAREDES',
+  'b-floor': 'PISOS',
+  'b-furniture': 'MÓVEIS',
+  'b-deco': 'DECORAÇÃO',
+  'b-station': 'BANCADAS',
+  'b-mine': 'MINA',
+  zones: 'ZONAS',
+  military: 'MILITARES',
+};
+
 const $ = (id: string) => document.getElementById(id)!;
 const bar = (v: number, color: string) =>
   `<div class="bar"><div style="width:${Math.max(0, Math.min(100, v))}%;background:${color}"></div></div>`;
@@ -125,6 +143,8 @@ export class Hud {
   private cardHtml = '';
   private onlyRole = false;
   private queueCmd = false;
+  private resHtml = '';
+  private crewHtml = '';
 
   constructor(
     private game: Game,
@@ -146,6 +166,14 @@ export class Hud {
       else this.camera.centerOn(STAIRS_X, STAIRS_Y, v.w, v.h);
     });
     $('banner-x').addEventListener('click', () => this.setTool(null));
+    $('crew').addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-crew]');
+      const c = el && this.game.colonists.find((k) => k.id === Number(el.dataset.crew));
+      if (!c) return;
+      ui.sel = { type: 'colonist', id: c.id };
+      const v = this.view();
+      this.camera.centerOn(c.x, c.y, v.w, v.h);
+    });
     $('card-x').addEventListener('click', () => (ui.sel = null));
     $('card-actions').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-card]');
@@ -166,14 +194,20 @@ export class Hud {
 
   // ------------------------------------------------------------ menu lateral
 
-  private tool(label: string, icon: string, t: Tool, hint?: string): MenuItem {
-    return { label, icon, hint, run: () => this.setTool(t), active: () => sameTool(ui.tool, t) };
+  private tool(label: string, icon: string, t: Tool, hint?: string, sprite?: string): MenuItem {
+    return { label, icon, sprite, hint, run: () => this.setTool(t), active: () => sameTool(ui.tool, t) };
   }
 
   private buildItems(filter: (b: Buildable) => boolean, floors = false): MenuItem[] {
     const list: Buildable[] = floors ? Object.values(FLOORS) : STRUCT_LIST.filter(filter);
     return list.map((b) =>
-      this.tool(b.name, BUILD_ICON[b.key] ?? '🏠', { kind: 'build', struct: floors ? FLOOR_BASE + b.id : b.id }, costText(b.cost)),
+      this.tool(
+        b.name,
+        BUILD_ICON[b.key] ?? '🏠',
+        { kind: 'build', struct: floors ? FLOOR_BASE + b.id : b.id },
+        costText(b.cost),
+        floors ? floorIcon(b.id) : structIcon(b.id),
+      ),
     );
   }
 
@@ -197,9 +231,9 @@ export class Hud {
         parent: 'main',
         items: [
           back('main'),
-          this.tool('Cortar', '🪓', { kind: 'chop' }, 'árvores'),
-          this.tool('Minerar', '⛏️', { kind: 'mine' }, 'pedra e minérios'),
-          this.tool('Pescar', '🎣', { kind: 'fish' }, 'margem da água'),
+          this.tool('Cortar', '🪓', { kind: 'chop' }, 'árvores', heldIcon('axe')),
+          this.tool('Minerar', '⛏️', { kind: 'mine' }, 'pedra e minérios', heldIcon('pickaxe')),
+          this.tool('Pescar', '🎣', { kind: 'fish' }, 'margem da água', heldIcon('rod')),
           this.tool('Cancelar', '❌', { kind: 'cancel' }, 'ordens e obras'),
         ],
       },
@@ -225,7 +259,9 @@ export class Hud {
         parent: 'main',
         items: [
           back('main'),
-          this.tool('Estoque', '📦', { kind: 'zone', what: 'stock', crop: 0 }),
+          ...STOCK_PRESETS.map((p, k) =>
+            this.tool(k === 0 ? 'Estoque' : `Estoque: ${p.name}`, p.icon, { kind: 'zone', what: 'stock', crop: k }, k === 0 ? 'guarda tudo' : 'só esta categoria'),
+          ),
           this.tool('Floresta', '🌲', { kind: 'zone', what: 'forest', crop: 11 }, 'replantar árvores'),
           {
             label: 'Fazenda',
@@ -259,6 +295,11 @@ export class Hud {
     menu.innerHTML = '';
     menu.scrollTop = 0;
     this.items = [];
+    const trail: string[] = [];
+    for (let n: string | null = name, pages = this.pages(); n; n = pages[n].parent) {
+      if (PAGE_TITLE[n]) trail.unshift(PAGE_TITLE[n]);
+    }
+    $('crumb').textContent = trail.join(' › ');
     for (const item of this.pages()[name].items) {
       const el = document.createElement('button');
       if (item.back) el.classList.add('back');
@@ -272,7 +313,7 @@ export class Hud {
   private updateMenu(): void {
     for (const { el, item } of this.items) {
       const label = typeof item.label === 'function' ? item.label() : item.label;
-      const icon = item.icon ? `<span class="ic">${item.icon}</span>` : '';
+      const icon = item.sprite ? `<img class="ic" src="${item.sprite}" alt="" />` : item.icon ? `<span class="ic">${item.icon}</span>` : '';
       const html = `${icon}${label}${item.hint ? `<small>${item.hint}</small>` : ''}`;
       if (el.innerHTML !== html) el.innerHTML = html;
       el.classList.toggle('active', !!item.active?.());
@@ -373,6 +414,9 @@ export class Hud {
       case 'send':
         this.openChooseColonist(idx);
         break;
+      case 'openChest':
+        this.openChest(idx);
+        break;
       case 'releaseBed':
         g.assignBed(idx, null);
         this.toast('Cama liberada');
@@ -431,6 +475,51 @@ export class Hud {
       body.innerHTML = html;
       if (body.parentElement) body.parentElement.scrollTop = top;
     }
+  }
+
+  /** Conteúdo do baú: pilhas, filtro de categoria e retirada de itens. */
+  openChest(idx: number): void {
+    const g = this.game;
+    const render = (): string => {
+      if (!g.isChest(idx)) return '<h2>Baú removido</h2>';
+      const list = g.chests.get(idx) ?? [];
+      const owner = g.chestOwner(idx);
+      const oc = owner >= 0 ? g.colonists.find((k) => k.id === owner) : undefined;
+      const kind = owner >= 0 ? `Armário pessoal de ${oc?.name ?? '—'}: guarda comida, café e equipamentos que ${oc ? 'ele(a)' : 'o dono'} usa. Outros colonos não mexem.` : g.cache.store.includes(idx) ? 'Baú de estoque: colonos guardam aqui os itens soltos da zona de estoque.' : 'Baú avulso: coloque-o até 2 tiles de uma zona de estoque para os colonos o encherem.';
+      const preset = g.chestPreset.get(idx) ?? 0;
+      const chips =
+        owner >= 0
+          ? ''
+          : `<div class="sec">Aceita</div><div class="chips">${STOCK_PRESETS.map(
+              (p, k) => `<button class="chip ${preset === k ? 'on' : ''}" data-act="cpreset" data-k="${k}">${p.icon} ${p.name}</button>`,
+            ).join('')}</div>`;
+      const rows = list
+        .map(
+          (it, k) =>
+            `<div class="slot"><img class="ii" src="${itemIcon(it.type)}" alt="" /><span>${ITEMS[it.type].name}${isGear(it.type) && it.dur !== undefined ? ` <small>dur ${Math.round(it.dur)}</small>` : ''}</span><b>${it.count}${isGear(it.type) ? '' : `/${stackMax(it.type)}`}</b><button data-act="cdrop" data-k="${k}">Soltar</button></div>`,
+        )
+        .join('');
+      return `<h2>Baú <small>${list.length}/${CHEST_SLOTS} pilhas</small></h2>${bar((list.length / CHEST_SLOTS) * 100, list.length >= CHEST_SLOTS ? '#e44' : '#6fb7ff')}
+        <p class="hint">${kind}</p>${chips}
+        <div class="sec">Conteúdo</div>${rows || '<p class="hint">Vazio.</p>'}
+        ${list.length ? '<button class="big danger" data-act="cclear">Esvaziar no chão</button>' : ''}`;
+    };
+    const spill = (k: number | null): void => {
+      const list = g.chests.get(idx);
+      if (!list) return;
+      const w = g.world;
+      const take = k === null ? [...list] : [list[k]];
+      for (const it of take) {
+        if (!it) continue;
+        g.takeAt(idx, it.type, it.count);
+        g.placeItem(it.type, it.count, idx % w.width, Math.floor(idx / w.width), it.dur);
+      }
+    };
+    this.openModal(render, {
+      cpreset: (d) => g.chestPreset.set(idx, Number(d.k)),
+      cdrop: (d) => spill(Number(d.k)),
+      cclear: () => spill(null),
+    });
   }
 
   private openAssignBed(bed: number): void {
@@ -631,6 +720,7 @@ export class Hud {
         this.closeModal();
       },
       squad: (d) => this.game.toggleSquadMember(Number(d.id)),
+      chest: (d) => this.openChest(Number(d.idx)),
     };
     this.openModal(() => this.colonyHtml(), acts);
   }
@@ -661,10 +751,22 @@ export class Hud {
         const entries = Object.keys(ITEMS).filter((t) => ITEMS[t].cat === cat && (counts[t] ?? 0) > 0);
         if (!entries.length) return '';
         return `<div class="sec">${CAT_NAME[cat]}</div><div class="grid3">${entries
-          .map((t) => `<div class="stat"><span>${ITEMS[t].name}</span><b>${counts[t]}</b></div>`)
+          .map((t) => `<div class="stat"><span><img class="ii" src="${itemIcon(t)}" alt="" />${ITEMS[t].name}</span><b>${counts[t]}</b></div>`)
           .join('')}</div>`;
       }).join('');
-      body = (groups || '<p class="hint">Nada em estoque.</p>') + '<p class="hint">Inclui itens soltos e em zonas de estoque.</p>';
+      const w = g.world;
+      const chests = g.cache.chest
+        .map((i) => {
+          const used = g.chests.get(i)?.length ?? 0;
+          const owner = g.chestOwner(i);
+          const who = owner >= 0 ? `Pessoal de ${g.colonists.find((k) => k.id === owner)?.name ?? '—'}` : g.cache.store.includes(i) ? 'Estoque' : 'Avulso';
+          return `<button class="chestrow" data-act="chest" data-idx="${i}"><span><img class="ii" src="${structIcon(g.world.structure[i])}" alt="" />Baú (${i % w.width}, ${Math.floor(i / w.width)}) · ${who}</span><b>${used}/${CHEST_SLOTS}</b></button>`;
+        })
+        .join('');
+      body =
+        (groups || '<p class="hint">Nada em estoque.</p>') +
+        `<div class="sec">Baús</div>${chests || '<p class="hint">Construa baús (Construir → Móveis) perto de uma zona de estoque para guardar muito mais. Em um quarto, viram o armário pessoal do colono.</p>'}` +
+        '<p class="hint">Conta itens soltos, em zonas de estoque e em baús de estoque. Baús pessoais não entram na conta.</p>';
     } else if (this.tab === 'units') {
       body = `<div class="units">${g.colonists
         .map(
@@ -798,6 +900,8 @@ export class Hud {
     $('season').classList.toggle('plant', isPlantingSeason(g.tick));
     $('mission').textContent = `Lingotes ${Math.min(g.countItem('ingot'), g.mission.target)}/${g.mission.target} · 👥 ${g.colonists.length}`;
     this.updateMenu();
+    this.updateResources();
+    this.updateCrew();
     this.refreshModal();
     this.updateCard();
 
@@ -815,6 +919,53 @@ export class Hud {
           <button class="big danger" data-act="again">Novo jogo</button>`,
         { again: () => this.hooks.newGame() },
       );
+    }
+  }
+
+  /** Recursos principais sempre visíveis no topo. */
+  private updateResources(): void {
+    const g = this.game;
+    const counts = g.countAll();
+    let food = 0;
+    for (const t of Object.keys(counts)) if (ITEMS[t].food) food += counts[t] ?? 0;
+    const chip = (img: string, n: number, extra = '', title = ''): string =>
+      `<span class="rc ${extra}" title="${title}"><img src="${img}" alt="" />${n}</span>`;
+    const lowFood = food < g.colonists.length * 4;
+    const html =
+      chip(itemIcon('wood'), counts.wood ?? 0, '', 'Madeira') +
+      chip(itemIcon('stone'), counts.stone ?? 0, '', 'Pedra') +
+      chip(itemIcon('plank'), counts.plank ?? 0, '', 'Tábuas') +
+      chip(itemIcon('bread'), food, lowFood ? 'low' : '', lowFood ? 'Pouca comida!' : 'Comida') +
+      chip(itemIcon('ingot'), counts.ingot ?? 0, 'goal', `Missão: ${g.mission.target} lingotes`) +
+      `<span class="rc">👥 ${g.colonists.length}</span>`;
+    if (html !== this.resHtml) {
+      this.resHtml = html;
+      $('res').innerHTML = html;
+    }
+  }
+
+  /** Faixa de colonos: humor, necessidade mais urgente e atividade. */
+  private updateCrew(): void {
+    const g = this.game;
+    const sel = ui.sel?.type === 'colonist' ? ui.sel.id : -1;
+    const act = (c: (typeof g.colonists)[number]): string => {
+      if (c.fighting) return '⚔️';
+      if (c.sleeping) return '💤';
+      const k = c.task?.kind;
+      if (!k) return c.carrying ? '📦' : '';
+      return ({ chop: '🪓', mine: '⛏️', fish: '🎣', sow: '🌱', harvest: '🌾', build: '🔨', supply: '📦', haul: '📦', craft: '🛠️', equip: '🛡️', eat: '🍽️', sleep: '🛏️', flee: '❗' } as Record<string, string>)[k] ?? '';
+    };
+    const html = g.colonists
+      .map((c) => {
+        const low = Math.min(c.hp, c.hunger, c.energy);
+        const cls = low < 25 || c.mood < 30 ? 'bad' : low < 50 || c.mood < 50 ? 'mid' : '';
+        const color = low === c.hp ? '#e44' : low === c.hunger ? '#e8a030' : '#5ac8fa';
+        return `<button class="cm ${cls} ${c.id === sel ? 'sel' : ''}" data-crew="${c.id}" title="${c.name}">${ROLE_ICON[c.role]}<span class="st">${act(c)}</span><span class="mini"><i style="width:${Math.round(low)}%;background:${color}"></i></span></button>`;
+      })
+      .join('');
+    if (html !== this.crewHtml) {
+      this.crewHtml = html;
+      $('crew').innerHTML = html;
     }
   }
 
