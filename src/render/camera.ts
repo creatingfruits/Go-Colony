@@ -10,6 +10,20 @@ export class Camera {
   zoom = 3;
   layer: Layer = 'surface';
   static readonly MAX_ZOOM = 8;
+  /** Tamanho da vista em px CSS (definido pelo renderer); permite limitar a câmera a cada gesto. */
+  viewW = 0;
+  viewH = 0;
+
+  setView(w: number, h: number): void {
+    this.viewW = w;
+    this.viewH = h;
+    this.limit();
+  }
+
+  /** Mantém zoom e posição dentro dos limites usando a vista conhecida. */
+  limit(): void {
+    if (this.viewW > 0) this.clamp(this.viewW, this.viewH);
+  }
 
   /** Dimensões em tiles do mapa e onde começa o subsolo. */
   constructor(
@@ -61,8 +75,10 @@ export class Camera {
   zoomAt(sx: number, sy: number, newZoom: number): void {
     const wx = this.x + sx / this.zoom;
     const wy = this.y + sy / this.zoom;
-    this.zoom = newZoom;
+    // O zoom é limitado ANTES de recalcular a posição: senão o mapa "pula" ao passar do limite.
+    this.zoom = this.viewW > 0 ? Math.min(Camera.MAX_ZOOM, Math.max(this.minZoom(this.viewW, this.viewH), newZoom)) : newZoom;
     this.x = wx - sx / this.zoom;
     this.y = wy - sy / this.zoom;
+    this.limit();
   }
 }

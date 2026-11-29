@@ -56,6 +56,7 @@ export function attachInput(canvas: HTMLCanvasElement, camera: Camera, hooks: In
       } else {
         camera.x -= (e.clientX - p.x) / camera.zoom;
         camera.y -= (e.clientY - p.y) / camera.zoom;
+        camera.limit();
         if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap.moved = true;
       }
       p.x = e.clientX;
@@ -69,6 +70,7 @@ export function attachInput(canvas: HTMLCanvasElement, camera: Camera, hooks: In
       if (pinchDist > 0) camera.zoomAt(after.x, after.y, camera.zoom * (d / pinchDist));
       camera.x -= (after.x - before.x) / camera.zoom;
       camera.y -= (after.y - before.y) / camera.zoom;
+      camera.limit();
       pinchDist = d;
     }
   });

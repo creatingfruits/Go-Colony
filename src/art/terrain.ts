@@ -122,14 +122,20 @@ export class Terrain {
   }
 
   /** Desenha os blocos que cobrem os tiles x0..x1, y0..y1 (inclusive). */
-  draw(ctx: Ctx, x0: number, y0: number, x1: number, y1: number): void {
+  draw(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, scale: number, ox: number, oy: number): void {
     const size = CH * TILE;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // Cada bloco cai em pixels inteiros do dispositivo e os vizinhos dividem a mesma borda: sem emendas.
+    const px = (n: number) => Math.round(n * size * scale);
     for (let cy = Math.max(0, Math.floor(y0 / CH)); cy <= Math.min(this.ch - 1, Math.floor(y1 / CH)); cy++) {
       for (let cx = Math.max(0, Math.floor(x0 / CH)); cx <= Math.min(this.cw - 1, Math.floor(x1 / CH)); cx++) {
-        // Um pouco maior que o bloco para esconder emendas.
-        ctx.drawImage(this.chunk(cx, cy), cx * size, cy * size, size + 0.4, size + 0.4);
+        const dx = px(cx) - ox;
+        const dy = px(cy) - oy;
+        ctx.drawImage(this.chunk(cx, cy), dx, dy, px(cx + 1) - px(cx), px(cy + 1) - px(cy));
       }
     }
+    ctx.restore();
   }
 
   private typeAt(x: number, y: number, fallback: number): number {

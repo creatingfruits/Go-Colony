@@ -117,6 +117,8 @@ export class Renderer {
   private slowT = 0;
   private fastT = 0;
   private frameEma = 1 / 60;
+  private sinceChange = 0;
+  private failedAt = 9;
   private fps = 0;
   private frames = 0;
   private fpsT = performance.now();
@@ -140,7 +142,7 @@ export class Renderer {
     this.canvas.height = Math.round(this.viewH * this.dpr);
     this.light.width = Math.ceil(this.canvas.width / 3);
     this.light.height = Math.ceil(this.canvas.height / 3);
-    this.camera.clamp(this.viewW, this.viewH);
+    this.camera.setView(this.viewW, this.viewH);
   }
 
   /**
@@ -149,24 +151,31 @@ export class Renderer {
    */
   private adapt(dt: number): void {
     this.frameEma += (Math.min(dt, 0.1) - this.frameEma) * 0.1;
-    if (this.frameEma > 0.024) {
+    this.sinceChange += dt;
+    if (this.frameEma > 0.026) {
       this.slowT += dt;
       this.fastT = 0;
-    } else if (this.frameEma < 0.0185) {
+    } else if (this.frameEma < 0.0175) {
       this.fastT += dt;
       this.slowT = 0;
     } else {
       this.slowT = this.fastT = 0;
     }
-    if (this.slowT > 0.6 && this.res > 0.5) {
-      this.res = Math.max(0.5, this.res - 0.125);
-      this.slowT = 0;
-      this.resize();
-    } else if (this.fastT > 4 && this.res < 1) {
-      this.res = Math.min(1, this.res + 0.125);
-      this.fastT = 0;
-      this.resize();
+    // Histerese: depois de qualquer mudança, espera bastante; ao subir, exige folga longa e
+    // nunca volta a um nível que acabou de falhar (evita a imagem "respirando").
+    if (this.slowT > 1.2 && this.res > 0.5 && this.sinceChange > 2) {
+      this.failedAt = this.res;
+      this.setRes(Math.max(0.5, this.res - 0.125));
+    } else if (this.fastT > 12 && this.res < 1 && this.sinceChange > 12 && this.res + 0.125 < this.failedAt - 1e-6) {
+      this.setRes(Math.min(1, this.res + 0.125));
     }
+  }
+
+  private setRes(r: number): void {
+    this.res = r;
+    this.slowT = this.fastT = 0;
+    this.sinceChange = 0;
+    this.resize();
   }
 
   /** Aparência: armadura, elmo, escudo e roupa aparecem no corpo. */
@@ -201,8 +210,11 @@ export class Renderer {
     const reg = camera.region();
     const cave = camera.layer === 'cave';
     const scale = camera.zoom * dpr;
-    const sx = (wx: number) => (wx - camera.x) * scale;
-    const sy = (wy: number) => (wy - camera.y) * scale;
+    // A origem do mundo cai sempre num pixel inteiro do dispositivo: sem tremedeira nem emendas ao arrastar.
+    const ox = Math.round(camera.x * scale);
+    const oy = Math.round(camera.y * scale);
+    const sx = (wx: number) => wx * scale - ox;
+    const sy = (wy: number) => wy * scale - oy;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#14121a';
@@ -211,13 +223,13 @@ export class Renderer {
     ctx.imageSmoothingQuality = 'low';
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.setTransform(scale, 0, 0, scale, -camera.x * scale, -camera.y * scale);
+    ctx.setTransform(scale, 0, 0, scale, -ox, -oy);
 
     const x0 = Math.max(reg.x0, Math.floor(camera.x / TILE) - 1);
     const y0 = Math.max(0, Math.floor(camera.y / TILE) - 2);
     const x1 = Math.min(reg.x1 - 1, Math.ceil((camera.x + this.viewW / camera.zoom) / TILE));
     const y1 = Math.min(world.height - 1, Math.ceil((camera.y + this.viewH / camera.zoom) / TILE) + 2);
-    this.terrain.draw(ctx, x0, y0, x1, y1);
+    this.terrain.draw(ctx, x0, y0, x1, y1, scale, ox, oy);
     const lw = 1 / camera.zoom;
 
     // Árvores/pedras sendo trabalhadas agora.
@@ -443,7 +455,7 @@ export class Renderer {
 
     // ----- espaço de tela
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.drawLighting(hourOf(game.tick), lights, scale, camera, T, cave);
+    this.drawLighting(hourOf(game.tick), lights, scale, ox, oy, T, cave);
     this.drawWeather(T, cave);
     const tint = ['', '', 'rgba(255,140,40,0.07)', 'rgba(190,215,255,0.16)'][seasonOf(game.tick)];
     if (tint && !cave) {
@@ -951,7 +963,7 @@ export class Renderer {
    * Escuridão da noite e do subsolo, com buracos de luz (fornalhas, tochas, colonos, cristais)
    * e brilho quente. Roda em resolução reduzida: é só um véu suave.
    */
-  private drawLighting(hour: number, lights: Light[], scale: number, camera: Camera, T: number, cave: boolean): void {
+  private drawLighting(hour: number, lights: Light[], scale: number, ox: number, oy: number, T: number, cave: boolean): void {
     const { ctx, lightCtx: lc } = this;
     const { dark, warm } = lighting(hour);
     if (!cave && warm > 0.01) {
@@ -969,8 +981,8 @@ export class Renderer {
     lc.globalCompositeOperation = 'destination-out';
     const placed: Array<[number, number, number, number]> = [];
     for (const [wx, wy, r, strength] of lights) {
-      const x = (wx - camera.x) * scale;
-      const y = (wy - camera.y) * scale;
+      const x = wx * scale - ox;
+      const y = wy * scale - oy;
       const rad = r * scale;
       if (x < -rad || y < -rad || x > this.canvas.width + rad || y > this.canvas.height + rad) continue;
       lc.globalAlpha = strength;
