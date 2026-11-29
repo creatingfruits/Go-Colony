@@ -22,6 +22,7 @@ import {
   type PersonLook,
   type PersonPose,
 } from '../art/sprites';
+import { settings } from '../ui/settings';
 import { CROPS, ITEMS, STRUCTS, type ItemType } from '../data/defs';
 import { ELEMENT_INFO, MINIONS } from '../data/spells';
 import { ENEMY_TYPES } from '../sim/combat';
@@ -163,6 +164,12 @@ export class Renderer {
    * de pixels) e sobe de volta quando há folga. O jogo continua nítido o bastante e fluido.
    */
   private adapt(dt: number): void {
+    if (settings.quality !== 'auto') {
+      // Qualidade fixa escolhida nas configurações.
+      const t = settings.quality === 'high' ? 1 : settings.quality === 'medium' ? 0.75 : 0.5;
+      if (this.res !== t) this.setRes(t);
+      return;
+    }
     this.frameEma += (Math.min(dt, 0.1) - this.frameEma) * 0.1;
     this.sinceChange += dt;
     if (this.frameEma > 0.026) {
@@ -542,11 +549,11 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.font = `bold ${Math.round(11 * dpr)}px system-ui, sans-serif`;
     ctx.fillStyle = '#7dff9a';
-    for (const [name, wx, wy] of labels) {
+    if (settings.showNames) for (const [name, wx, wy] of labels) {
       ctx.strokeText(name, sx(wx), sy(wy) - 2 * dpr);
       ctx.fillText(name, sx(wx), sy(wy) - 2 * dpr);
     }
-    for (const [hx, hy, frac, color] of hpBars) {
+    if (settings.showBars) for (const [hx, hy, frac, color] of hpBars) {
       const bw = TILE * scale * 0.8;
       const by = sy(hy);
       ctx.fillStyle = color ? '#112' : '#400';
@@ -554,7 +561,7 @@ export class Renderer {
       ctx.fillStyle = color ?? (frac > 0.4 ? '#4c4' : '#e44');
       ctx.fillRect(sx(hx) - bw / 2, by, bw * Math.max(0, frac), 3 * dpr);
     }
-    for (const [emoji, wx, wy] of bubbles) this.drawBubble(emoji, sx(wx), sy(wy) - 15 * dpr);
+    if (settings.showBubbles) for (const [emoji, wx, wy] of bubbles) this.drawBubble(emoji, sx(wx), sy(wy) - 15 * dpr);
     ctx.font = `${Math.round(10 * dpr)}px system-ui, "Noto Color Emoji", sans-serif`;
     ctx.textAlign = 'center';
     for (const [icons, wx, wy] of statusIcons) ctx.fillText(icons, sx(wx), sy(wy));
@@ -567,7 +574,7 @@ export class Renderer {
       this.frames = 0;
       this.fpsT = now;
     }
-    if (this.overlay.showFps) {
+    if (this.overlay.showFps || settings.showFps) {
       ctx.textAlign = 'left';
       ctx.fillStyle = '#fff';
       ctx.fillText(`${this.fps} fps`, 8 * dpr, 70 * dpr);
@@ -1017,7 +1024,7 @@ export class Renderer {
   /** Chuva ou neve por cima do mapa (só na superfície). */
   private drawWeather(T: number, cave: boolean): void {
     const { ctx, game, canvas } = this;
-    if (cave || game.weather === 'clear') return;
+    if (cave || game.weather === 'clear' || !settings.showWeather) return;
     const W = canvas.width;
     const H = canvas.height;
     const k = this.dpr;

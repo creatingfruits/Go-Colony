@@ -50,7 +50,9 @@ import { efficiency } from '../sim/needs';
 import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { cardTile, describe, inspectAt, type Card } from './inspect';
 import { floorIcon, heldIcon, itemIcon, structIcon } from './icons';
-import { beep, isMuted, setMuted } from './sound';
+import { beep } from './sound';
+import { sfx, setVolume } from './audio';
+import { resetSettings, setSetting, settings, type Settings } from './settings';
 import { Game as GameClass } from '../sim/game';
 import { sameTool, toolLabel, ui, type Tool } from './state';
 
@@ -144,7 +146,6 @@ const STANCE_HELP: Record<Stance, string> = {
   charge: 'Perseguir: em alerta, atacam qualquer invasor do mapa.',
 };
 
-const MAX_COLONISTS_UI = 12;
 const SCHOOL_NAME: Record<string, string> = { attack: 'Ataque', heal: 'Cura', control: 'Controle', support: 'Suporte', rare: 'Rara' };
 const EXP_STATE: Record<string, string> = { gathering: 'Reunindo', descending: 'Descendo', exploring: 'Explorando', fighting: 'Em combate', returning: 'Voltando', holding: 'Em posição' };
 const CLASS_ICON = ['🛡️', '✨', '🏹'];
@@ -471,6 +472,7 @@ export class Hud {
   }
 
   toast(msg: string): void {
+    if (!settings.toasts) return;
     const el = $('toast');
     el.textContent = msg;
     el.classList.add('show');
@@ -631,8 +633,16 @@ export class Hud {
     this.refreshModal(true);
   }
 
+  /** Há um menu aberto? (usado pela opção de pausar com menus.) */
+  modalOpen(): boolean {
+    return this.modalRender !== null;
+  }
+
   closeModal(): void {
     this.modalRender = null;
+    const mb = $('modal-body');
+    mb.oninput = null;
+    mb.onchange = null;
     $('modal').classList.remove('show');
   }
 
@@ -1123,7 +1133,7 @@ export class Hud {
           })
           .join('');
         return `<h2>Viajantes</h2>${rows ? `<div class="units">${rows}</div>` : '<p class="hint">Ninguém pedindo abrigo agora.</p>'}
-          <p class="hint">Atratividade da colônia: <b>${g.attraction()}/100</b>. Sem cama livre, o recém-chegado dorme no chão (humor pior). Camas, comida, beleza, defesas e um Quadro de recrutamento atraem mais gente. Limite de ${MAX_COLONISTS_UI} colonos.</p>`;
+          <p class="hint">Atratividade da colônia: <b>${g.attraction()}/100</b>. Sem cama livre, o recém-chegado dorme no chão (humor pior). Camas, comida, beleza, defesas e um Quadro de recrutamento atraem mais gente. Limite de ${g.options.maxColonists} colonos.</p>`;
       },
       {
         yes: (d) => this.toast(g.acceptOffer(Number(d.id)) ? 'Bem-vindo(a) à colônia!' : 'Não foi possível aceitar'),
@@ -1181,17 +1191,106 @@ export class Hud {
     this.openModal(
       () => `<h2>Jogo</h2><div class="grid3">
         <button class="big" data-act="save">Salvar agora</button>
-        <button class="big" data-act="sound">${isMuted() ? '🔇 Som desligado' : '🔊 Som ligado'}</button>
+        <button class="big" data-act="settings">⚙️ Configurações</button>
+        <button class="big" data-act="sound">${settings.muted ? '🔇 Som desligado' : '🔊 Som ligado'}</button>
         <button class="big" data-act="help">Como jogar</button>
         <button class="big danger" data-act="new">Novo jogo</button></div>
-        <p class="hint">O jogo salva sozinho a cada 20 segundos.</p>`,
+        <p class="hint">O jogo salva sozinho (intervalo nas configurações).</p>`,
       {
         save: () => void this.hooks.save().then(() => this.toast('Jogo salvo')),
-        sound: () => setMuted(!isMuted()),
+        settings: () => this.openSettings(),
+        sound: () => setSetting('muted', !settings.muted),
         help: () => this.openHelp(),
         new: () => this.openConfirmNew(),
       },
     );
+  }
+
+  /** Configurações: som, gráficos, interface e regras de jogabilidade. */
+  openSettings(): void {
+    const g = this.game;
+    type Opt = { label: string; v: string };
+    const slider = (id: string, label: string, min: number, max: number, step: number, val: number, fmt: string): string =>
+      `<label class="srow"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-set="${id}" /><b data-out="${id}">${fmtVal(val, fmt)}</b></label>`;
+    const choice = (id: string, label: string, cur: string, opts: Opt[]): string =>
+      `<div class="srow col"><span>${label}</span><div class="chips">${opts.map((o) => `<button class="chip ${cur === o.v ? 'on' : ''}" data-act="pick" data-id="${id}" data-v="${o.v}">${o.label}</button>`).join('')}</div></div>`;
+    const toggle = (id: string, label: string, on: boolean, hint = ''): string =>
+      `<button class="srow tg ${on ? 'on' : ''}" data-act="tog" data-id="${id}"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span><b>${on ? 'Ligado' : 'Desligado'}</b></button>`;
+    const fmtVal = (v: number, f: string): string => (f === '%' ? `${Math.round(v * 100)}%` : f === 's' ? (v <= 0 ? 'Nunca' : `${v} s`) : f === 'x' ? `${v}x` : String(v));
+    const o = g.options;
+    const build = (): string => `<h2>⚙️ Configurações</h2>
+      <div class="sec">🔊 Som</div>
+      ${slider('master', 'Volume geral', 0, 1, 0.05, settings.master, '%')}
+      ${slider('music', 'Música', 0, 1, 0.05, settings.music, '%')}
+      ${slider('sfx', 'Efeitos sonoros', 0, 1, 0.05, settings.sfx, '%')}
+      ${slider('ambient', 'Ambiente (vento, chuva, pássaros)', 0, 1, 0.05, settings.ambient, '%')}
+      ${toggle('muted', 'Silenciar tudo', settings.muted)}
+      ${toggle('vibrate', 'Vibração em alertas', settings.vibrate, 'Só em celulares compatíveis')}
+      <div class="sec">🖼️ Gráficos e interface</div>
+      ${choice('quality', 'Qualidade (resolução)', settings.quality, [{ label: 'Auto', v: 'auto' }, { label: 'Alta', v: 'high' }, { label: 'Média', v: 'medium' }, { label: 'Baixa', v: 'low' }])}
+      ${choice('effects', 'Partículas e efeitos', settings.effects, [{ label: 'Completos', v: 'full' }, { label: 'Reduzidos', v: 'reduced' }, { label: 'Mínimos', v: 'minimal' }])}
+      ${toggle('showNames', 'Nomes dos colonos', settings.showNames)}
+      ${toggle('showBars', 'Barras de vida', settings.showBars)}
+      ${toggle('showBubbles', 'Balões de fala', settings.showBubbles)}
+      ${toggle('showWeather', 'Chuva e neve na tela', settings.showWeather)}
+      ${toggle('toasts', 'Mensagens rápidas', settings.toasts)}
+      ${toggle('showFps', 'Mostrar FPS', settings.showFps)}
+      <div class="sec">💾 Sistema</div>
+      ${slider('autosave', 'Salvar sozinho a cada', 0, 120, 5, settings.autosave, 's')}
+      ${toggle('pauseOnModal', 'Pausar o jogo com menus abertos', settings.pauseOnModal)}
+      <div class="sec">🎮 Jogabilidade <small>(vale para este jogo)</small></div>
+      ${choice('raids', 'Invasões', o.raids, [{ label: 'Desligadas', v: 'off' }, { label: 'Raras', v: 'rare' }, { label: 'Normais', v: 'normal' }, { label: 'Frequentes', v: 'often' }])}
+      ${slider('needs', 'Fome e cansaço', 0.25, 2, 0.25, o.needs, 'x')}
+      ${slider('crops', 'Crescimento das plantações', 0.5, 3, 0.5, o.crops, 'x')}
+      ${slider('maxColonists', 'Limite de colonos', 4, 30, 1, o.maxColonists, 'n')}
+      ${toggle('autoDraft', 'Convocar soldados na invasão', o.autoDraft)}
+      ${toggle('autoAccept', 'Aceitar viajantes se houver cama', o.autoAccept)}
+      ${toggle('pauseOnRaid', 'Pausar quando a invasão começar', o.pauseOnRaid)}
+      <div class="grid3" style="margin-top:12px"><button class="big" data-act="reset">Restaurar padrões</button><button class="big" data-act="close">Fechar</button></div>`;
+    let html = build();
+    const body = $('modal-body');
+    const setGame = (id: string, v: number | string | boolean): void => {
+      (g.options as unknown as Record<string, unknown>)[id] = v;
+    };
+    const isGameOpt = (id: string): boolean => id in g.options;
+    const apply = (id: string, v: number | string | boolean): void => {
+      if (isGameOpt(id)) setGame(id, v);
+      else setSetting(id as keyof Settings, v as never);
+    };
+    // Sliders: atualizam na hora, sem redesenhar o modal (senão o arraste se perde).
+    body.oninput = (e) => {
+      const t = e.target as HTMLInputElement;
+      const id = t.dataset.set;
+      if (!id) return;
+      const v = Number(t.value);
+      if (id === 'master' || id === 'music' || id === 'sfx' || id === 'ambient') setVolume(id, v);
+      else apply(id, v);
+      const out = body.querySelector<HTMLElement>(`[data-out="${id}"]`);
+      if (out) out.textContent = fmtVal(v, id === 'autosave' ? 's' : id === 'needs' || id === 'crops' ? 'x' : id === 'maxColonists' ? 'n' : '%');
+    };
+    body.onchange = (e) => {
+      const id = (e.target as HTMLInputElement).dataset.set;
+      if (id === 'sfx') sfx('built', 1);
+      if (id === 'master') sfx('click', 1);
+    };
+    this.openModal(() => html, {
+      pick: (d) => {
+        apply(d.id!, d.v!);
+        html = build();
+      },
+      tog: (d) => {
+        const id = d.id!;
+        const cur = isGameOpt(id) ? Boolean((g.options as unknown as Record<string, unknown>)[id]) : Boolean(settings[id as keyof Settings]);
+        apply(id, !cur);
+        html = build();
+      },
+      reset: () => {
+        resetSettings();
+        Object.assign(g.options, { raids: 'normal', needs: 1, crops: 1, maxColonists: 12, autoDraft: true, autoAccept: true, pauseOnRaid: false });
+        html = build();
+        this.toast('Configurações restauradas');
+      },
+    });
   }
 
   private openConfirmNew(): void {
@@ -1297,6 +1396,7 @@ export class Hud {
       if (a.kind === 'warn' || a.kind === 'raid') {
         this.toast(a.text);
         beep(a.kind);
+        if (settings.vibrate && 'vibrate' in navigator) navigator.vibrate(a.kind === 'raid' ? [200, 100, 200] : 120);
       } else if (a.kind === 'clear' || a.kind === 'visitor') {
         this.toast(a.text);
         beep('good');

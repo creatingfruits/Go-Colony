@@ -1,4 +1,7 @@
-import { unlockSound } from './ui/sound';
+import { playFx, setAudioState, unlockSound } from './ui/audio';
+import { settings } from './ui/settings';
+import { TILE } from './art/sprites';
+import { seasonOf } from './sim/common';
 import * as art from './art/sprites';
 import * as magic from './sim/magic';
 import { SURFACE_W } from './sim/world';
@@ -94,7 +97,15 @@ async function boot(): Promise<void> {
   });
   window.addEventListener('resize', () => renderer.resize());
   window.addEventListener('orientationchange', () => renderer.resize());
-  setInterval(() => void save(), 20000);
+  // Autosave com intervalo configurável (0 = só ao sair/ocultar a aba).
+  let lastSave = performance.now();
+  setInterval(() => {
+    const sec = settings.autosave;
+    if (sec > 0 && performance.now() - lastSave >= sec * 1000) {
+      lastSave = performance.now();
+      void save();
+    }
+  }, 1000);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) void save();
   });
@@ -105,10 +116,26 @@ async function boot(): Promise<void> {
 
   let last = performance.now();
   let acc = 0;
+  let lastAudio = 0;
+  const audioTick = (now: number): void => {
+    // Efeitos sonoros a partir dos eventos da simulação (antes do renderer limpar a fila).
+    const cx = (camera.x + renderer.viewW / camera.zoom / 2) / TILE;
+    const cy = (camera.y + renderer.viewH / camera.zoom / 2) / TILE;
+    playFx(game.fx, { x: cx, y: cy, cave: camera.layer === 'cave' });
+    if (now - lastAudio < 500) return;
+    lastAudio = now;
+    setAudioState({
+      raid: game.raid?.phase === 'active',
+      cave: camera.layer === 'cave',
+      night: game.isNightNow(),
+      season: seasonOf(game.tick),
+      weather: game.weather,
+    });
+  };
   const frame = (now: number): void => {
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
-    if (game.speed > 0) {
+    if (game.speed > 0 && !(settings.pauseOnModal && hud.modalOpen())) {
       acc += dt * ticksPerSecond(game.speed);
       let n = 0;
       while (acc >= 1 && n < 30) {
@@ -123,6 +150,7 @@ async function boot(): Promise<void> {
     renderer.overlay.tool = ui.tool?.kind ?? null;
     renderer.overlay.build = ui.tool?.kind === 'build' ? { kind: ui.tool.struct, rot: ui.tool.rot ?? 0 } : null;
     hud.update(now);
+    audioTick(now);
     renderer.draw(acc, dt);
     requestAnimationFrame(frame);
   };

@@ -1,4 +1,5 @@
 import { PAL } from '../art/palette';
+import { settings } from '../ui/settings';
 import { TILE, blit, treeSprites, TREE_BASE_X, TREE_BASE_Y } from '../art/sprites';
 import { ELEMENT_INFO } from '../data/spells';
 import type { FxEvent, Rect } from '../sim/game';
@@ -80,6 +81,7 @@ export class Effects {
     opts: { speed?: number; up?: number; grav?: number; life?: number; size?: number } = {},
   ): void {
     const { speed = 40, up = 40, grav = 140, life = 0.6, size = 1.5 } = opts;
+    n = settings.effects === 'full' ? n : Math.max(1, Math.ceil(n * (settings.effects === 'reduced' ? 0.5 : 0.2)));
     for (let i = 0; i < n && this.particles.length < MAX_PARTICLES; i++) {
       this.particles.push({
         x,

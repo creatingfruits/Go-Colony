@@ -31,7 +31,6 @@ import {
   DAY_TICKS,
   FISH_WORK,
   CHOP_WORK,
-  MAX_COLONISTS,
   MINE_WORK,
   MOVE_TICKS,
   TICKS_PER_MONTH,
@@ -73,6 +72,7 @@ import type {
   Item,
   Rect,
   Snapshot,
+  GameOptions,
   Squad,
   Stance,
   Stats,
@@ -80,6 +80,7 @@ import type {
   TaskKind,
   Weather,
 } from './types';
+import { DEFAULT_OPTIONS } from './types';
 import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H as SURFACE_H_, SURFACE_W, WORLD_H, WORLD_W, generateWorld, Tile, World } from './world';
 
 export * from './common';
@@ -104,6 +105,24 @@ const TASK_WORK: Record<string, number> = { chop: CHOP_WORK, mine: MINE_WORK, fi
 
 /** Segundos de aviso antes de uma invasão (em ticks). */
 const RAID_WARNING_TICKS = 3600;
+/** Multiplicador do intervalo entre invasões. */
+const RAID_GAP: Record<GameOptions['raids'], number> = { off: 1, rare: 1.7, normal: 1, often: 0.6 };
+
+const clampNum = (v: unknown, lo: number, hi: number, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+
+/** Aceita opções de saves antigos ou editados à mão. */
+export function sanitizeOptions(o: Partial<GameOptions> | undefined): GameOptions {
+  const d = DEFAULT_OPTIONS;
+  return {
+    raids: o?.raids === 'off' || o?.raids === 'rare' || o?.raids === 'often' ? o.raids : 'normal',
+    needs: clampNum(o?.needs, 0.25, 2, d.needs),
+    crops: clampNum(o?.crops, 0.5, 3, d.crops),
+    maxColonists: Math.round(clampNum(o?.maxColonists, 4, 30, d.maxColonists)),
+    autoDraft: o?.autoDraft ?? d.autoDraft,
+    autoAccept: o?.autoAccept ?? d.autoAccept,
+    pauseOnRaid: o?.pauseOnRaid ?? d.pauseOnRaid,
+  };
+}
 /** Trabalhar sentado numa cadeira junto à bancada acelera a produção. */
 export const SEAT_BONUS = 1.3;
 
@@ -191,6 +210,7 @@ export class Game {
   nextRaid = DAY_TICKS * 9;
   raid: RaidAlert | null = null;
   autoDrafted = false;
+  options: GameOptions = { ...DEFAULT_OPTIONS };
   lastAlert: AlertMsg = { tick: -9999, kind: 'info', text: '' };
   offers: Offer[] = [];
   recruitQueue: Array<{ at: number; role: Role }> = [];
@@ -1166,6 +1186,11 @@ export class Game {
    * claro. Soldados são convocados sozinhos durante o ataque.
    */
   private updateRaid(): void {
+    if (this.options.raids === 'off' && this.raid?.phase !== 'active') {
+      this.raid = null;
+      this.nextRaid = Math.max(this.nextRaid, this.tick + RAID_WARNING_TICKS + 600);
+      return;
+    }
     const surfaceFoes = this.enemies.filter((e) => !e.cave).length;
     if (!this.raid && this.tick >= this.nextRaid - RAID_WARNING_TICKS && this.tick < this.nextRaid) {
       const side = this.rng.int(4) as 0 | 1 | 2 | 3;
@@ -1176,12 +1201,13 @@ export class Game {
     if (this.tick >= this.nextRaid) {
       const side = this.raid?.side ?? (this.rng.int(4) as 0 | 1 | 2 | 3);
       const n = spawnRaid(this, side, this.raid?.size ?? raidSize(this));
-      this.nextRaid = this.tick + DAY_TICKS * 6 + this.rng.int(DAY_TICKS * 3);
+      this.nextRaid = this.tick + Math.round((DAY_TICKS * 6 + this.rng.int(DAY_TICKS * 3)) * RAID_GAP[this.options.raids]);
       if (n > 0) {
         this.raid = { phase: 'active', side, size: n, at: this.tick };
         this.alert('raid', `INVASÃO pelo ${SIDE_NAME[side]}! ${n} inimigos.`);
-        if (this.speed > 1) this.speed = 1;
-        if (!this.squad.drafted && this.colonists.some((c) => c.squad)) {
+        if (this.options.pauseOnRaid) this.speed = 0;
+        else if (this.speed > 1) this.speed = 1;
+        if (this.options.autoDraft && !this.squad.drafted && this.colonists.some((c) => c.squad)) {
           this.squad.drafted = true;
           this.autoDrafted = true;
           this.squad.version++;
@@ -1353,7 +1379,7 @@ export class Game {
       }
     } else if (r === 2) {
       if (spawnHerd(this, 'deer', 3 + this.rng.int(3), 22) > 0) this.log('Um bando de cervos foi avistado ao longe. Marque-os para caça.', 'info');
-    } else if (this.colonists.length + this.offers.length < MAX_COLONISTS) {
+    } else if (this.colonists.length + this.offers.length < this.options.maxColonists) {
       // Refugiados pedem abrigo: chegam famintos, mas trabalham duro.
       const n = 1 + this.rng.int(2);
       for (let k = 0; k < n; k++) this.makeOffer('refugee');
@@ -1470,7 +1496,7 @@ export class Game {
   acceptOffer(id: number): boolean {
     const offer = this.offers.find((o) => o.id === id);
     if (!offer) return false;
-    if (this.colonists.length >= MAX_COLONISTS) {
+    if (this.colonists.length >= this.options.maxColonists) {
       this.log('A colônia já está lotada (máximo de colonos).', 'info');
       return false;
     }
@@ -1517,7 +1543,7 @@ export class Game {
 
   canRecruit(): string | null {
     if (this.cache.board.length === 0) return 'Construa um Quadro de recrutamento.';
-    if (this.colonists.length + this.recruitQueue.length >= MAX_COLONISTS) return 'A colônia está lotada.';
+    if (this.colonists.length + this.recruitQueue.length >= this.options.maxColonists) return 'A colônia está lotada.';
     if (this.tick < this.recruitCd) return 'Aguarde: uma campanha por dia.';
     if (this.countItem('plank') < Game.RECRUIT_COST.plank) return `Faltam tábuas (${Game.RECRUIT_COST.plank}).`;
     if (this.foodCount() < Game.RECRUIT_COST.food) return `Falta comida (${Game.RECRUIT_COST.food}).`;
@@ -1566,12 +1592,12 @@ export class Game {
       this.log(`${o.name} respondeu ao anúncio e quer se juntar.`, 'good');
     }
     // Uma vez por dia, a sorte depende da atratividade.
-    if (this.tick % DAY_TICKS === Math.floor(DAY_TICKS / 2) && this.colonists.length + this.offers.length < MAX_COLONISTS) {
+    if (this.tick % DAY_TICKS === Math.floor(DAY_TICKS / 2) && this.colonists.length + this.offers.length < this.options.maxColonists) {
       const chance = Math.max(0.08, Math.min(0.8, (this.attraction() - 15) / 90));
       if (this.rng.next() < chance) {
         const o = this.makeOffer('wanderer');
         // Com cama livre, o viajante já entra direto.
-        if (this.bedCount() > this.colonists.length) this.acceptOffer(o.id);
+        if (this.options.autoAccept && this.bedCount() > this.colonists.length) this.acceptOffer(o.id);
         else this.alert('visitor', `${o.name} (${ROLE_NAME[o.role].toLowerCase()}) quer se juntar à colônia!`);
       }
     }
@@ -1605,7 +1631,7 @@ export class Game {
           if (grow && growing && w.growth[i] < need) {
             let rate = this.weather === 'rain' ? 15 : 10;
             if (prevScare.some((s) => manhattan(s % w.width, Math.floor(s / w.width), i % w.width, Math.floor(i / w.width)) <= 4)) rate += 5;
-            w.growth[i] = Math.min(need, w.growth[i] + rate);
+            w.growth[i] = Math.min(need, w.growth[i] + Math.max(1, Math.round(rate * this.options.crops)));
           }
           if (w.growth[i] >= need) {
             if (cr === FOREST_CROP) {
@@ -1835,9 +1861,9 @@ export class Game {
     pathPolicy.allowCave = this.canEnterCave(c);
     const sleeping = c.task?.kind === 'sleep' && c.task.stage === 'work';
     c.sleeping = sleeping;
-    c.hunger = Math.max(0, c.hunger - (sleeping ? 0.006 : 0.012));
+    c.hunger = Math.max(0, c.hunger - (sleeping ? 0.006 : 0.012) * this.options.needs);
     // Cada colono se cansa num ritmo um pouco diferente (evita todos dormirem juntos).
-    if (!sleeping) c.energy = Math.max(0, c.energy - (0.024 + (c.id % 5) * 0.002));
+    if (!sleeping) c.energy = Math.max(0, c.energy - (0.024 + (c.id % 5) * 0.002) * this.options.needs);
     if (c.hunger <= 0) c.hp -= 0.05;
     else if (c.hp < 100 && c.hunger > 30) c.hp = Math.min(100, c.hp + (sleeping ? 0.03 : 0.012));
     if (c.groundSleep > 0) c.groundSleep--;
@@ -3275,6 +3301,7 @@ export class Game {
       weather: this.weather,
       raid: this.raid ? { ...this.raid } : null,
       autoDrafted: this.autoDrafted,
+      options: { ...this.options },
       chests: [...this.chests].map(([i, list]) => [i, list.map((it) => ({ ...it }))]),
       chestPreset: [...this.chestPreset],
       mineBuilt: this.mineBuilt,
@@ -3344,6 +3371,7 @@ export class Game {
     this.weather = s.weather ?? 'clear';
     this.raid = s.raid ? { ...s.raid } : null;
     this.autoDrafted = s.autoDrafted ?? false;
+    this.options = sanitizeOptions(s.options);
     this.chests = new Map(s.chests.map(([i, list]) => [i, list.map((it) => ({ ...it }))]));
     this.chestPreset = new Map(s.chestPreset);
     this.mineBuilt = s.mineBuilt;

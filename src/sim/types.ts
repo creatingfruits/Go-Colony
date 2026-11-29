@@ -351,6 +351,26 @@ export interface Stats {
   history: { mood: number[]; pop: number[]; wealth: number[] };
 }
 
+/** Opções de jogabilidade (salvas com o jogo). */
+export interface GameOptions {
+  /** Frequência das invasões: off = desligadas. */
+  raids: 'off' | 'rare' | 'normal' | 'often';
+  /** Velocidade com que fome e cansaço aumentam (1 = normal). */
+  needs: number;
+  /** Velocidade de crescimento das plantações (1 = normal). */
+  crops: number;
+  /** Limite de colonos (4..30). */
+  maxColonists: number;
+  /** Convoca os soldados sozinho quando a invasão começa. */
+  autoDraft: boolean;
+  /** Viajantes entram direto quando há cama livre. */
+  autoAccept: boolean;
+  /** Pausa o jogo quando a invasão começa (em vez de só voltar para 1x). */
+  pauseOnRaid: boolean;
+}
+
+export const DEFAULT_OPTIONS: GameOptions = { raids: 'normal', needs: 1, crops: 1, maxColonists: 12, autoDraft: true, autoAccept: true, pauseOnRaid: false };
+
 export interface Snapshot {
   v: 5;
   seed: number;
@@ -381,6 +401,7 @@ export interface Snapshot {
   weather: Weather;
   raid: RaidAlert | null;
   autoDrafted: boolean;
+  options?: GameOptions;
   mineAccess?: MineAccess;
   offers: Offer[];
   recruitQueue: Array<{ at: number; role: Role }>;

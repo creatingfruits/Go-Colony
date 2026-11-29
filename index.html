@@ -100,6 +100,13 @@
       .tabs { display: flex; gap: 6px; margin: 0 36px 10px 0; flex-wrap: wrap; }
       .tab { padding: 6px 10px; font-size: 13px; }
       .tab.on { background: var(--hi); color: #222; }
+      .srow { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 14px; width: 100%; text-align: left; }
+      .srow.col { flex-direction: column; align-items: flex-start; gap: 6px; }
+      .srow > span { flex: 1; } .srow small { display: block; opacity: 0.6; font-size: 11px; }
+      .srow input[type='range'] { flex: 1.3; min-width: 90px; height: 30px; accent-color: var(--hi); }
+      .srow b { min-width: 52px; text-align: right; }
+      .srow.tg { background: none; border: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); border-radius: 0; color: inherit; }
+      .srow.tg b { color: #888; } .srow.tg.on b { color: #7be07b; }
       .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
       .big { padding: 12px 8px; font-size: 15px; font-weight: bold; }
       .big.danger { background: #8a2a2a; }
