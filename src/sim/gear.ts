@@ -103,7 +103,7 @@ export function armorReduction(c: Colonist): number {
     const gr = c.equip[s];
     if (gr) def += ITEMS[gr.type].def ?? 0;
   }
-  return Math.min(0.8, def / 100);
+  return Math.min(0.65, def / 100);
 }
 
 export function armorWeight(c: Colonist): number {

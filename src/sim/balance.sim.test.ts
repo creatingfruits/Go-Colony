@@ -91,21 +91,19 @@ function sweep(label: string, o: Opts, seeds = 14): void {
   out(`${label.padEnd(46)} vitória ${String(Math.round((wins / seeds) * 100)).padStart(3)}%  mortes/luta ${(deaths / seeds).toFixed(2)}  duração ${Math.round(ticks / seeds)}t`);
 }
 
+const SIZES = (process.env.BALANCE_SIZES ?? '4,7,11').split(',').map(Number);
+const DAY = Number(process.env.BALANCE_DAY ?? 10);
+const SEEDS = Number(process.env.BALANCE_SEEDS ?? 10);
+
 describe.skipIf(!ON)('balanceamento', () => {
-  it('invasões vs equipamentos', () => {
-    out('raidSize dia 6/12/24 = ' + JSON.stringify([6, 12, 24].map((d) => { const g = new Game(1); g.tick = d * 2400; return raidSize(g); })));
-    for (const size of [3, 5, 8, 12]) {
-      for (const tier of ['none', 'wood', 'leather', 'iron', 'steel'] as Tier[]) sweep(`${size} inimigos, 4 soldados ${tier}`, { tier, soldiers: 4, size });
+  it('invasões vs equipamentos e magos', () => {
+    for (const size of SIZES) {
+      for (const tier of ['none', 'wood', 'leather', 'iron', 'steel'] as Tier[]) sweep(`${size} inimigos, 4 soldados ${tier}`, { tier, soldiers: 4, size, day: DAY }, SEEDS);
+      for (const lv of [2, 5, 8]) sweep(`${size} inim., 1 mago fogo nv${lv} + 3 soldados couro`, { tier: 'leather', soldiers: 3, mages: [{ level: lv, affinity: 'fire' }], size, day: DAY }, SEEDS);
+      sweep(`${size} inim., 4 magos fogo nv5 + 0 soldados`, { tier: 'none', soldiers: 0, mages: [{ level: 5, affinity: 'fire', n: 4 }], size, day: DAY }, SEEDS);
+      sweep(`${size} inim., 1 invocador nv7 + 3 couro`, { tier: 'leather', soldiers: 3, mages: [{ level: 7, affinity: 'fire', archetype: 'summoner' }], size, day: DAY }, SEEDS);
+      sweep(`${size} inim., 1 necromante nv7 + 3 couro`, { tier: 'leather', soldiers: 3, mages: [{ level: 7, affinity: 'fire', archetype: 'necromancer' }], size, day: DAY }, SEEDS);
       out('');
     }
-  }, 600000);
-  it('magos', () => {
-    for (const size of [5, 8, 12]) {
-      for (const lv of [3, 5, 7]) sweep(`${size} inim., 1 mago fogo nv${lv} + 3 soldados couro`, { tier: 'leather', soldiers: 3, mages: [{ level: lv, affinity: 'fire' }], size });
-      sweep(`${size} inim., 4 magos fogo nv5 + 0 soldados`, { tier: 'none', soldiers: 0, mages: [{ level: 5, affinity: 'fire', n: 4 }], size });
-      sweep(`${size} inim., 1 invocador nv7 + 3 couro`, { tier: 'leather', soldiers: 3, mages: [{ level: 7, affinity: 'fire', archetype: 'summoner' }], size });
-      sweep(`${size} inim., 1 necromante nv7 + 3 couro`, { tier: 'leather', soldiers: 3, mages: [{ level: 7, affinity: 'fire', archetype: 'necromancer' }], size });
-      out('');
-    }
-  }, 600000);
+  }, 1800000);
 });

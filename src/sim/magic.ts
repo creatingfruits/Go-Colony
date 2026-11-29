@@ -45,14 +45,14 @@ export function focusOf(c: Colonist): number {
   return w ? ITEMS[w.type]?.focus ?? 0 : 0;
 }
 
-const maxManaOf = (c: Colonist, archetype: Archetype): number => 20 + magicLevel(c) * 8 + (archetype !== 'none' ? 10 : 0);
+const maxManaOf = (c: Colonist, archetype: Archetype): number => 18 + magicLevel(c) * 6 + (archetype !== 'none' ? 6 : 0);
 
 /** Transforma o colono num mago (afinidade e linhagem sorteadas, ou forçadas). */
 export function makeMage(g: Game, c: Colonist, force: { affinity?: Element; archetype?: Archetype } = {}): void {
   const roll = g.rng.int(100);
-  const archetype: Archetype = force.archetype ?? (roll < 10 ? 'necromancer' : roll < 20 ? 'summoner' : roll < 30 ? 'shapeshifter' : 'none');
+  const archetype: Archetype = force.archetype ?? (roll < 3 ? 'necromancer' : roll < 6 ? 'summoner' : roll < 9 ? 'shapeshifter' : 'none');
   const affinity: Element = force.affinity ?? (archetype === 'necromancer' ? 'shadow' : archetype === 'shapeshifter' ? 'nature' : ELEMENTS[g.rng.int(ELEMENTS.length)]);
-  c.skills.magic = Math.max(c.skills.magic, 180 + g.rng.int(100)); // começa no nível 3
+  c.skills.magic = Math.max(c.skills.magic, 100 + g.rng.int(80)); // começa no nível 2
   const level = magicLevel(c);
   const role: MageData['role'] = (affinity === 'light' || affinity === 'nature') && archetype === 'none' ? 'support' : 'attack';
   c.magic = {
@@ -92,7 +92,7 @@ export const mageTitle = (c: Colonist): string => {
 
 /** Força das magias: nível, cajado e bênção. */
 export function spellPower(c: Colonist): number {
-  return (1 + magicLevel(c) * 0.06 + focusOf(c)) * (hasStatus(c, 'bless') ? 1.25 : 1);
+  return (1 + magicLevel(c) * 0.035 + focusOf(c) * 0.7) * (hasStatus(c, 'bless') ? 1.25 : 1);
 }
 
 export function revertForm(g: Game, c: Colonist, why = 'A forma de criatura se desfez.'): void {
@@ -114,7 +114,7 @@ export function updateMagicState(g: Game, c: Colonist): void {
   const m = c.magic;
   if (!m) return;
   m.meditating = c.task?.kind === 'meditate' && c.task.stage === 'work';
-  const regen = (0.05 + magicLevel(c) * 0.004) * (1 + focusOf(c)) * (m.meditating ? 4 : 1) * (c.sleeping ? 2 : 1);
+  const regen = (0.035 + magicLevel(c) * 0.003) * (1 + focusOf(c)) * (m.meditating ? 4 : 1) * (c.sleeping ? 2 : 1);
   m.mana = Math.min(m.maxMana, m.mana + regen);
   if (c.form) {
     const calm = !g.enemies.some((e) => e.cave === g.world.inCave(c.x) && manhattan(e.x, e.y, c.x, c.y) <= 14);

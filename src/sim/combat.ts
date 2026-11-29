@@ -1,6 +1,6 @@
 import { ITEMS, STRUCTS } from '../data/defs';
 import { BREAKABLE, SPIKES_ID, TOWER_ID } from '../data/structs';
-import { DAY_TICKS, manhattan, skillLevel } from './common';
+import { manhattan, skillLevel } from './common';
 import { armorReduction, weaponOf, wear } from './gear';
 import type { Game } from './game';
 import { efficiency } from './needs';
@@ -34,8 +34,14 @@ export const ENEMY_TYPES: Record<EnemyKind, EnemyType> = {
 
 const CAVE_KINDS: ReadonlyArray<EnemyKind> = ['spider', 'bat', 'goblin', 'golem'];
 
-export function spawnEnemy(g: Game, x: number, y: number, kind: EnemyKind = 'raider'): Enemy {
+/** Quanto os invasores ficam mais fortes (vida e dano) conforme a colônia envelhece. */
+export function raidScale(g: Game): number {
+  return 1 + Math.min(1.1, (g.tick / 2400) * 0.03);
+}
+
+export function spawnEnemy(g: Game, x: number, y: number, kind: EnemyKind = 'raider', scale = 1): Enemy {
   const t = ENEMY_TYPES[kind];
+  const hp = Math.round(t.hp * scale);
   const e: Enemy = {
     id: g.nextId++,
     kind,
@@ -45,8 +51,8 @@ export function spawnEnemy(g: Game, x: number, y: number, kind: EnemyKind = 'rai
     fy: y,
     t: 1,
     facing: -1,
-    hp: t.hp,
-    maxHp: t.hp,
+    hp,
+    maxHp: hp,
     path: [],
     cd: 0,
     repath: 0,
@@ -55,6 +61,7 @@ export function spawnEnemy(g: Game, x: number, y: number, kind: EnemyKind = 'rai
     cave: CAVE_KINDS.includes(kind) && g.world.inCave(x),
     home: g.world.index(x, y),
     status: [],
+    ...(scale > 1 ? { pow: 1 + (scale - 1) * 0.6 } : {}),
   };
   g.enemies.push(e);
   return e;
@@ -63,14 +70,16 @@ export function spawnEnemy(g: Game, x: number, y: number, kind: EnemyKind = 'rai
 /** Invasores chegam pelas bordas; a composição cresce com o tempo e o nível. */
 /** Quantos invasores a próxima investida traz. */
 export function raidSize(g: Game): number {
-  return 2 + g.mission.level + Math.floor(g.tick / DAY_TICKS / 6);
+  // Cresce com o tempo, com o nível da missão e com o tamanho da colônia.
+  return 3 + g.mission.level + Math.floor(g.tick / 9600) + Math.floor(g.colonists.length / 3);
 }
 
 export const SIDE_NAME = ['oeste', 'leste', 'norte', 'sul'] as const;
 
 export function spawnRaid(g: Game, side: 0 | 1 | 2 | 3 = g.rng.int(4) as 0 | 1 | 2 | 3, n: number = raidSize(g)): number {
   const w = g.world;
-  const days = g.tick / DAY_TICKS;
+  const days = g.tick / 2400;
+  const scale = raidScale(g);
   let spawned = 0;
   const counts: Record<string, number> = {};
   for (let tries = 0; tries < 300 && spawned < n; tries++) {
@@ -79,8 +88,8 @@ export function spawnRaid(g: Game, side: 0 | 1 | 2 | 3 = g.rng.int(4) as 0 | 1 |
     const y = side === 2 ? 1 : side === 3 ? SURFACE_H - 2 : p;
     if (!w.isWalkable(x, y) || g.enemies.some((e) => e.x === x && e.y === y)) continue;
     const roll = g.rng.next();
-    const kind: EnemyKind = roll < 0.15 && days > 6 ? 'brute' : roll < 0.4 && days > 3 ? 'archer' : 'raider';
-    spawnEnemy(g, x, y, kind);
+    const kind: EnemyKind = roll < 0.2 && days > 5 ? 'brute' : roll < 0.45 && days > 2 ? 'archer' : 'raider';
+    spawnEnemy(g, x, y, kind, scale);
     counts[kind] = (counts[kind] ?? 0) + 1;
     spawned++;
   }
@@ -316,7 +325,7 @@ export function updateEnemy(g: Game, e: Enemy): void {
   }
   if (!target) return;
   if (target.x !== e.x) e.facing = target.x > e.x ? 1 : -1;
-  const roll = () => Math.max(1, Math.round((T.dmg[0] + g.rng.int(T.dmg[1] - T.dmg[0] + 1)) * (hasStatus(e, 'weak') ? 0.6 : 1)));
+  const roll = () => Math.max(1, Math.round((T.dmg[0] + g.rng.int(T.dmg[1] - T.dmg[0] + 1)) * (hasStatus(e, 'weak') ? 0.6 : 1) * (e.pow ?? 1)));
 
   if (T.range > 1 && bestD <= T.range) {
     // Arqueiros param a distância e atiram.

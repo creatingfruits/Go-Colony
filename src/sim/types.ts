@@ -317,6 +317,8 @@ export interface Enemy {
   /** Tile de origem (monstros voltam para perto dele). */
   home: number;
   status: Status[];
+  /** Multiplicador de dano (invasores ficam mais fortes com o tempo). */
+  pow?: number;
 }
 
 export interface GameEvent {
