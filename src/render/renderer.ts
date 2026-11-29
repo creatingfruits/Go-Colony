@@ -23,6 +23,8 @@ import {
   type PersonPose,
 } from '../art/sprites';
 import { settings } from '../ui/settings';
+import { CULTURES } from '../data/villages';
+import type { Npc } from '../sim/npc';
 import { CROPS, ITEMS, STRUCTS, type ItemType } from '../data/defs';
 import { ELEMENT_INFO, MINIONS } from '../data/spells';
 import { ENEMY_TYPES } from '../sim/combat';
@@ -463,6 +465,7 @@ export class Renderer {
     const bubbles: Array<[string, number, number]> = [];
     const zzz: Array<[number, number]> = [];
     const carried: Array<[ItemType, number, number]> = [];
+    const visibleNpcs = game.npcs.filter((n) => n.x >= x0 - 1 && n.x <= x1 + 1 && n.y >= y0 - 1 && n.y <= y1 + 1 && game.activeVillages.has(n.village));
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const i = world.index(x, y);
@@ -480,6 +483,7 @@ export class Renderer {
       for (const m of game.minions) {
         if (m.y === y) this.drawMinionUnit(m, alpha, T, hpBars, carried);
       }
+      for (const n of visibleNpcs) if (n.y === y) this.drawNpc(n, alpha, T, labels, hpBars);
       for (const c of game.colonists) {
         if (c.y === y) this.drawColonist(c, alpha, T, labels, hpBars, bubbles, zzz, carried, lights);
         if (c.y === y && c.status.length) statusIcons.push([statusEmoji(c.status), c.x * TILE + 8, c.y * TILE - 20]);
@@ -893,6 +897,53 @@ export class Renderer {
   }
 
   /** Aliados invocados: esqueletos, lobos e espíritos espectrais, golens. */
+  /** Habitante, guarda ou visitante de uma aldeia: pessoa com as cores da cultura. */
+  private drawNpc(n: Npc, alpha: number, T: number, labels: Array<[string, number, number]>, hpBars: Array<[number, number, number, string?]>): void {
+    const { ctx, game } = this;
+    const v = game.villages[n.village - 1];
+    if (!v) return;
+    const def = CULTURES[v.culture];
+    const t = n.t < 1 && game.speed > 0 ? Math.min(1, n.t + alpha / n.move) : n.t;
+    const px = (n.fx + (n.x - n.fx) * t) * TILE;
+    const py = (n.fy + (n.y - n.fy) * t) * TILE;
+    const moving = n.t < 1;
+    const feetX = px + 8;
+    const feetY = py + 15 - (moving ? Math.abs(Math.sin(t * Math.PI)) * 0.9 : 0);
+    const armed = n.kind === 'guard' || n.kind === 'soldier';
+    const metal = ['', '#8a5a2c', '#aab4bf', '#8fb0d8'][v.tier];
+    const look = colonistLook(n.id, (n.kind === 'scout' ? 'hauler' : n.role) as Parameters<typeof colonistLook>[1], {
+      clothes: def.color,
+      clothesBare: false,
+      ...(armed && v.tier > 0 ? { armor: metal, helmet: v.tier > 1 ? metal : undefined, shield: v.tier > 1 ? metal : undefined } : {}),
+    });
+    if (n.kind === 'merchant') look.bag = '#c89a5a';
+    const heldIcon = armed ? (def.guardRole === 'hunter' ? { icon: 'bow', color: '#a8743c' } : def.guardRole === 'mage' ? { icon: 'staff', color: '#8a5ad8' } : { icon: v.tier >= 2 ? 'sword' : 'spear', color: v.tier >= 2 ? '#aab4bf' : '#a8743c' }) : n.act === 'stoke' ? { icon: 'hammer', color: '#8e939c' } : null;
+    const pose: PersonPose = {
+      facing: n.facing,
+      walk: (n.t + ((n.x + n.y) & 1)) * Math.PI,
+      moving,
+      swing: 1.2 + Math.sin(T * 9 + n.id) * 0.7,
+      working: !moving && !!n.act && n.act !== 'talk' && n.act !== 'meditate',
+      fighting: false,
+      lying: false,
+      t: T + n.id,
+      held: heldIcon,
+      flash: false,
+      act: (moving ? null : n.act) as PersonAct | null,
+    };
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(feetX, py + 15.4, 5, 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(feetX, feetY);
+    drawPerson(ctx, look, pose);
+    ctx.restore();
+    if (n.hp < n.maxHp) hpBars.push([feetX, feetY - 19, n.hp / n.maxHp]);
+    if (n.kind === 'scout' || n.kind === 'envoy' || n.kind === 'merchant') labels.push([`${def.icon} ${v.name}`, px + 8, py - 3]);
+    void T;
+  }
+
   private drawMinionUnit(m: Minion, alpha: number, T: number, hpBars: Array<[number, number, number, string?]>, carried: Array<[ItemType, number, number]>): void {
     const { ctx, game } = this;
     const def = MINIONS[m.kind];

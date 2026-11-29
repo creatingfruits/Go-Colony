@@ -27,6 +27,8 @@ import {
 } from '../data/defs';
 import { MINE_ENTRANCE, STAIRS, TABLE_ID, BLOCKS } from '../data/structs';
 import { traitRate } from './traits';
+import { updateNpcs, type Npc } from './npc';
+import { createVillages, newVillageRng, updateVillages, type Village } from './village';
 import { findDiningSpot, mealContext, MEAL_BUFF_TICKS, type DiningSpot } from './dining';
 import { FOREST_CROP } from '../data/crops';
 import {
@@ -231,6 +233,15 @@ export class Game {
   roomOwner = new Int16Array(WORLD_W * WORLD_H).fill(-1);
   /** Aldeia dona de cada tile (0 = ninguém/colônia). Construções de aldeias ficam fora das listas da colônia. */
   villageAt = new Uint8Array(WORLD_W * WORLD_H);
+  /** Aldeias vizinhas (autônomas) e o gerador aleatório próprio delas. */
+  villages: Village[] = [];
+  vrng: Random = newVillageRng(0);
+  /** Habitantes e visitantes das aldeias (transitórios, não vão para o save). */
+  npcs: Npc[] = [];
+  npcsOf = new Set<number>();
+  activeVillages = new Set<number>();
+  /** Ponto que o jogador está vendo (tiles); as aldeias perto dele ficam ativas. */
+  viewer: { x: number; y: number } | null = null;
 
   // ---- estado interno (público para os módulos de sim/*)
   lastStockHint = -99999;
@@ -268,6 +279,7 @@ export class Game {
     snapshot?: Snapshot,
   ) {
     this.rng = new Random(seed ^ 0x9e3779b9);
+    this.vrng = newVillageRng(seed);
     if (snapshot) {
       this.world = new World(WORLD_W, WORLD_H);
       this.restore(snapshot);
@@ -278,6 +290,7 @@ export class Game {
       this.spawnColonists(5);
       this.spawnStartItems();
       populateWildlife(this);
+      createVillages(this);
       this.log('Colônia foi fundada!', 'good');
       this.log('Início da época de plantio!', 'info');
     }
@@ -1223,6 +1236,8 @@ export class Game {
     if (this.tick % Math.floor(DAY_TICKS * 1.5) === 0) this.respawnMonsters();
     this.updateRaid();
     this.updateVisitors();
+    updateVillages(this);
+    updateNpcs(this);
   }
 
   /**
@@ -3478,6 +3493,9 @@ export class Game {
       raid: this.raid ? { ...this.raid } : null,
       autoDrafted: this.autoDrafted,
       options: { ...this.options },
+      villages: structuredClone(this.villages),
+      villageAt: this.villageAt.slice(),
+      vrng: this.vrng.state,
       chests: [...this.chests].map(([i, list]) => [i, list.map((it) => ({ ...it }))]),
       chestPreset: [...this.chestPreset],
       mineBuilt: this.mineBuilt,
@@ -3548,6 +3566,9 @@ export class Game {
     this.raid = s.raid ? { ...s.raid } : null;
     this.autoDrafted = s.autoDrafted ?? false;
     this.options = sanitizeOptions(s.options);
+    this.villages = structuredClone(s.villages ?? []);
+    if (s.villageAt) this.villageAt.set(s.villageAt);
+    this.vrng = new Random(s.vrng ?? 1);
     this.chests = new Map(s.chests.map(([i, list]) => [i, list.map((it) => ({ ...it }))]));
     this.chestPreset = new Map(s.chestPreset);
     this.mineBuilt = s.mineBuilt;

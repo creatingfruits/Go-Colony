@@ -138,6 +138,7 @@ async function boot(): Promise<void> {
     // Efeitos sonoros a partir dos eventos da simulação (antes do renderer limpar a fila).
     const cx = (camera.x + renderer.viewW / camera.zoom / 2) / TILE;
     const cy = (camera.y + renderer.viewH / camera.zoom / 2) / TILE;
+    game.viewer = camera.layer === 'cave' ? null : { x: cx, y: cy };
     playFx(game.fx, { x: cx, y: cy, cave: camera.layer === 'cave' });
     if (now - lastAudio < 500) return;
     lastAudio = now;

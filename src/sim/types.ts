@@ -1,4 +1,5 @@
 import type { Role, Skill, WorkType } from '../data/defs';
+import type { Village } from './village';
 import type { GearSlot, ItemType } from '../data/items';
 
 export type TaskKind =
@@ -423,6 +424,10 @@ export interface Snapshot {
   raid: RaidAlert | null;
   autoDrafted: boolean;
   options?: GameOptions;
+  /** Aldeias vizinhas, o mapa de donos dos tiles e o estado do sorteio delas. */
+  villages?: Village[];
+  villageAt?: Uint8Array;
+  vrng?: number;
   mineAccess?: MineAccess;
   offers: Offer[];
   recruitQueue: Array<{ at: number; role: Role }>;
