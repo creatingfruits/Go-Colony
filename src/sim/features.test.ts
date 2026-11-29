@@ -92,3 +92,33 @@ describe('criaturas invocadas: limites', () => {
     expect(g.minions.filter((m) => m.owner === owner.id).length).toBeLessThanOrEqual(3 + Math.floor(3 / 4));
   });
 });
+
+describe('colono preso longe de casa', () => {
+  it('não recalcula caminhos sem parar e acaba voltando para casa', () => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    const c = g.colonists[0];
+    const w = g.world;
+    // ilha cercada de água a 40 tiles da colônia
+    const ix = Math.round(g.colony.x) - 40;
+    const iy = Math.round(g.colony.y);
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const i = w.index(ix + dx, iy + dy);
+      w.trees[i] = 0;
+      w.structure[i] = 0;
+      w.tiles[i] = Math.abs(dx) === 4 || Math.abs(dy) === 4 ? Tile.Water : Tile.Grass;
+    }
+    c.x = c.fx = ix;
+    c.y = c.fy = iy;
+    for (const wt of Object.keys(c.work)) c.work[wt as keyof typeof c.work] = 0;
+    let back = false;
+    for (let i = 0; i < 4000 && !back; i++) {
+      g.step();
+      c.hunger = 100;
+      c.energy = 100;
+      if (Math.hypot(c.x - g.colony.x, c.y - g.colony.y) < 12) back = true;
+    }
+    expect(back).toBe(true);
+    expect(g.events.some((e) => e.text.includes('achou o caminho de volta'))).toBe(true);
+  }, 60000);
+});

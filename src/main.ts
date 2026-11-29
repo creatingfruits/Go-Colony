@@ -112,6 +112,8 @@ async function boot(): Promise<void> {
       e.preventDefault();
     } else if (e.key >= '1' && e.key <= '3') game.speed = Number(e.key);
     else if (e.key === 'r' || e.key === 'R') hud.rotateTool();
+    else if (e.key === 'v' || e.key === 'V') hud.openVillages();
+    else if (e.key === 'l' || e.key === 'L') hud.openLetters();
   });
   window.addEventListener('resize', () => renderer.resize());
   window.addEventListener('orientationchange', () => renderer.resize());

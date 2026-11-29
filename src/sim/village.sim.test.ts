@@ -47,7 +47,7 @@ function siegeFight(seed: number, culture: Culture, vTier: number, vPop: number,
   v.tier = vTier;
   v.era = vTier >= 3 ? 4 : vTier >= 2 ? 2 : 0;
   refreshCounts(v);
-  g.tick = 2400 * 10;
+  g.tick = 4800 * 30; // pior caso: dia 30, cerco na força total
   startVillageSiege(g, v, 1);
   const size = g.enemies.filter((e) => e.village).length;
   for (const e of g.enemies) if (e.hold) e.hold.until = g.tick;
@@ -67,7 +67,7 @@ describe.skipIf(MODE !== 'siege')('cercos', () => {
           let wins = 0;
           let deaths = 0;
           let size = 0;
-          const S = 6;
+          const S = 5;
           for (let s = 0; s < S; s++) {
             const r = siegeFight(920 + s * 13, culture, vt, pop, n, kit);
             wins += r.won ? 1 : 0;

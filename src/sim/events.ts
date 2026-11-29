@@ -161,6 +161,11 @@ function deliver(g: Game, l: Letter): void {
     ledger(g, `Presente de ${v.name}`, 0);
   }
   g.alert(l.kind === 'ultimatum' ? 'warn' : 'visitor', `✉️ Carta de ${v.name}: ${l.title}`);
+  // Ultimato: dá tempo para ler (reduz a velocidade; com "pausar na invasão" ligado, pausa).
+  if (l.kind === 'ultimatum') {
+    if (g.options.pauseOnRaid) g.speed = 0;
+    else if (g.speed > 1) g.speed = 1;
+  }
   g.log(`✉️ Carta de ${v.name} (${CULTURES[v.culture].name}): ${l.title}.`, l.kind === 'ultimatum' || l.kind === 'warning' ? 'bad' : 'info');
 }
 
@@ -582,6 +587,11 @@ export function updateEvents(g: Game): void {
         if (v) sendLetter(g, v, 'greeting');
       }
     }
+    // Cartas cujo mensageiro sumiu (ex.: jogo carregado do save) são entregues assim que possível.
+    for (const l of g.letters) {
+      if (l.delivered || l.resolved) continue;
+      if (!g.npcs.some((n) => n.mission?.type === 'letter' && n.mission.payload === String(l.id))) deliver(g, l);
+    }
     // Cartas vencidas: ultimato expira (ataque segue), demais se perdem.
     for (const l of g.letters) {
       if (l.delivered && !l.resolved && g.tick >= l.expires && l.kind !== 'ultimatum') {
@@ -601,9 +611,9 @@ export function updateEvents(g: Game): void {
       maybeGift(g, v);
       maybeScout(g, v);
       // Aldeias hostis e fortes podem cercar a colônia.
-      if (v.discovered && stanceOf(v) === 'hostile' && !g.raid && !g.grudges.some((k) => k.village === v.id) && g.tick > DAY_TICKS * 10 && g.tick - v.lastRaid > DAY_TICKS * 7 && g.options.raids !== 'off') {
+      if (v.discovered && stanceOf(v) === 'hostile' && !g.raid && !g.grudges.some((k) => k.village === v.id) && g.tick > DAY_TICKS * 10 && g.tick - v.lastRaid > DAY_TICKS * 7 && g.options.raids !== 'off' && g.options.villages !== 'peaceful') {
         const ratio = villagePower(v) / Math.max(1, squadPower(g));
-        const chance = CULTURES[v.culture].aggression * (v.war ? 0.2 : 0.09) * Math.min(1.5, 0.5 + ratio * 0.5);
+        const chance = CULTURES[v.culture].aggression * (v.war ? 0.2 : 0.09) * Math.min(1.5, 0.5 + ratio * 0.5) * (g.options.villages === 'hostile' ? 1.8 : 1);
         if (g.vrng.next() < chance) g.scheduleVillageRaid(v, Math.min(1.1, 0.6 + ratio * 0.25));
       }
     }

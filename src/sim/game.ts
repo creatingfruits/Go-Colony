@@ -131,6 +131,7 @@ export function sanitizeOptions(o: Partial<GameOptions> | undefined): GameOption
     autoDraft: o?.autoDraft ?? d.autoDraft,
     autoAccept: o?.autoAccept ?? d.autoAccept,
     pauseOnRaid: o?.pauseOnRaid ?? d.pauseOnRaid,
+    villages: o?.villages === 'peaceful' || o?.villages === 'hostile' ? o.villages : 'normal',
   };
 }
 /** Trabalhar sentado numa cadeira junto à bancada acelera a produção. */
@@ -1302,6 +1303,7 @@ export class Game {
 
   /** Agenda uma represália da aldeia (cerco e ataque) daqui a algum tempo. */
   scheduleVillageRaid(v: Village, power: number): void {
+    if (this.options.villages === 'peaceful') return;
     if (this.grudges.some((k) => k.village === v.id)) return;
     this.grudges.push({ village: v.id, at: this.tick + Math.round(DAY_TICKS * (0.9 + this.vrng.next() * 0.9)), power });
   }
@@ -2779,7 +2781,30 @@ export class Game {
       }
     }
     const path = findPath(w, c.x, c.y, tx, ty, 6000);
-    if (!path || path.length === 0) return false;
+    if (!path || path.length === 0) {
+      // Preso (ilha, bolsão cercado): tenta cada vez mais devagar, para não gastar um A* inteiro a cada instante.
+      c.wanderFail = Math.min(6, (c.wanderFail ?? 0) + 1);
+      c.idle = 20 * 2 ** c.wanderFail;
+      // Depois de muitas falhas, longe de casa: acha uma passagem e volta (não fica preso para sempre).
+      if (c.wanderFail >= 6 && !w.inCave(c.x) && manhattan(c.x, c.y, home.x, home.y) > 25) {
+        for (let k = 0; k < 30; k++) {
+          const x = Math.round(home.x) + this.rng.int(9) - 4;
+          const y = Math.round(home.y) + this.rng.int(9) - 4;
+          if (w.isWalkable(x, y) && !this.colonists.some((o) => o !== c && o.x === x && o.y === y)) {
+            this.abortTask(c);
+            c.x = c.fx = x;
+            c.y = c.fy = y;
+            c.t = 1;
+            c.wanderFail = 0;
+            c.idle = 10;
+            this.log(`${c.name} estava preso longe da colônia e achou o caminho de volta.`, 'info');
+            break;
+          }
+        }
+      }
+      return true;
+    }
+    c.wanderFail = 0;
     if (!c.bubble && this.rng.int(100) < 10) this.say(c, c.mood > 70 ? '😊' : c.mood < 45 ? '😞' : '🙂', 50);
     return this.begin(c, 'wander', { tx, ty, sx: tx, sy: ty }, path, 1);
   }

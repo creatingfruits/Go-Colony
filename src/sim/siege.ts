@@ -14,9 +14,9 @@ const MIX: Record<Culture, [number, number, number]> = {
   military: [0.4, 0.2, 0.4],
   trade: [0.6, 0.3, 0.1],
   farming: [0.8, 0.2, 0],
-  arcane: [0.3, 0.6, 0.1],
+  arcane: [0.35, 0.5, 0.15],
   mining: [0.3, 0.2, 0.5],
-  hunters: [0.2, 0.7, 0.1],
+  hunters: [0.3, 0.5, 0.2],
 };
 
 /** Valor do tributo que a aldeia exige para recolher o exército. */

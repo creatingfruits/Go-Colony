@@ -146,3 +146,52 @@ describe('batedores, caravanas e preços', () => {
 import { ITEMS } from '../data/defs';
 import { sellPrice as sellPrice2 } from './diplomacy';
 const ITEMS_VALUE = (t: string): number => ITEMS[t]?.value ?? 0;
+
+describe('salvar e carregar no meio dos eventos', () => {
+  it('cerco em andamento sobrevive ao save: o exército segue parado e ataca no prazo', () => {
+    const g = new Game(920);
+    g.options.autoDraft = false;
+    const v = known(g, 'military');
+    startVillageSiege(g, v, 1);
+    for (let i = 0; i < 500; i++) g.step();
+    const k = new Game(920, g.snapshot());
+    expect(k.raid?.village).toBe(v.id);
+    expect(k.raid?.phase).toBe('warning');
+    expect(k.enemies.filter((e) => e.village === v.id && e.hold).length).toBe(g.enemies.filter((e) => e.village === v.id && e.hold).length);
+    for (let i = 0; i < SIEGE_TICKS; i++) k.step();
+    expect(k.raid?.phase).toBe('active');
+  }, 60000);
+
+  it('carta ainda a caminho é entregue depois de carregar o jogo', () => {
+    const g = new Game(920);
+    const v = known(g, 'farming');
+    const l = sendLetter(g, v, 'trade');
+    expect(l.delivered).toBe(false);
+    const k = new Game(920, g.snapshot());
+    for (let i = 0; i < 100; i++) k.step();
+    expect(k.letters.find((x) => x.id === l.id)?.delivered).toBe(true);
+  });
+
+  it('ultimato reduz a velocidade para dar tempo de ler', () => {
+    const g = new Game(920);
+    const v = known(g, 'military');
+    g.speed = 3;
+    sendLetter(g, v, 'ultimatum', { amount: 100, instant: true });
+    expect(g.speed).toBe(1);
+  });
+});
+
+import { SIEGE_TICKS, startVillageSiege } from './siege';
+
+describe('opção: aldeias vizinhas', () => {
+  it('pacíficas nunca cercam (nem por represália); belicosas aumentam a chance', () => {
+    const g = new Game(920);
+    g.options.villages = 'peaceful';
+    const v = known(g, 'military');
+    g.scheduleVillageRaid(v, 1);
+    expect(g.grudges).toHaveLength(0);
+    g.options.villages = 'normal';
+    g.scheduleVillageRaid(v, 1);
+    expect(g.grudges).toHaveLength(1);
+  });
+});

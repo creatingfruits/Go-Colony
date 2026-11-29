@@ -197,6 +197,8 @@ export interface Colonist {
   fighting: boolean;
   flash: number;
   lastChat: number;
+  /** Falhas seguidas ao procurar caminho para passear (recuo exponencial). */
+  wanderFail?: number;
   equipCheck: number;
   /** Escolha do jogador para o slot do corpo: armadura, bolsa ou automático (soldados armadura, carregadores bolsa). */
   bodyPref: 'auto' | 'bag' | 'armor';
@@ -399,9 +401,11 @@ export interface GameOptions {
   autoAccept: boolean;
   /** Pausa o jogo quando a invasão começa (em vez de só voltar para 1x). */
   pauseOnRaid: boolean;
+  /** Hostilidade das aldeias: pacíficas (nunca cercam), normais ou belicosas (cercam mais). */
+  villages: 'peaceful' | 'normal' | 'hostile';
 }
 
-export const DEFAULT_OPTIONS: GameOptions = { raids: 'normal', needs: 1, crops: 1, maxColonists: 12, autoDraft: true, autoAccept: true, pauseOnRaid: false };
+export const DEFAULT_OPTIONS: GameOptions = { raids: 'normal', needs: 1, crops: 1, maxColonists: 12, autoDraft: true, autoAccept: true, pauseOnRaid: false, villages: 'normal' };
 
 export interface Snapshot {
   v: 6;

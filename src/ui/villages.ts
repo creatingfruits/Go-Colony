@@ -13,6 +13,8 @@ import { infoButton } from './info';
 const TIER_NAME = ['Sem armadura', 'Couro', 'Ferro', 'Aço'];
 const relBar = (r: number): string => `<div class="relbar"><i style="left:${(r + 100) / 2}%"></i></div>`;
 const dist = (g: Game, v: Village): number => Math.round(Math.hypot(v.x - g.colony.x, v.y - g.colony.y));
+/** Seta da direção da aldeia vista da colônia. */
+const compass = (g: Game, v: Village): string => ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][Math.round(Math.atan2(v.y - g.colony.y, v.x - g.colony.x) / (Math.PI / 4) + 8) % 8];
 
 // ------------------------------------------------------------------ mapa-múndi
 
@@ -98,7 +100,7 @@ export function villagesHtml(g: Game): string {
       const c = CULTURES[v.culture];
       const st = stanceOf(v);
       const tags = `${v.war ? ' ⚔️' : ''}${v.allied ? ' 🤝' : ''}${v.caravanUntil > g.tick ? ' 💰' : ''}${g.raid?.village === v.id ? ' 🚨' : ''}`;
-      return `<button class="vrow" data-act="vopen" data-v="${v.id}"><span class="vic" style="background:${c.color}">${c.icon}</span><span class="vtx"><b>${v.name}${tags}</b><small>${c.name} · ${STANCE_ICON[st]} ${STANCE_NAME[st]} · ${dist(g, v)} tiles</small>${relBar(v.relation)}</span></button>`;
+      return `<button class="vrow" data-act="vopen" data-v="${v.id}"><span class="vic" style="background:${c.color}">${c.icon}</span><span class="vtx"><b>${v.name}${tags}</b><small>${c.name} · ${STANCE_ICON[st]} ${STANCE_NAME[st]} · ${compass(g, v)} ${dist(g, v)} tiles</small>${relBar(v.relation)}</span></button>`;
     })
     .join('');
   const dep = g.villages.filter((v) => v.discovered && v.trade > 0).length;

@@ -63,7 +63,7 @@ export const CULTURES: Record<Culture, CultureDef> = {
     sellMult: 1.25,
     buyMult: 0.85,
     guardRatio: 0.45,
-    martial: 1.5,
+    martial: 1.35,
     aggression: 0.7,
     generosity: 0.15,
     growth: 1.0,

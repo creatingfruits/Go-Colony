@@ -1381,6 +1381,7 @@ export class Hud {
       ${toggle('autoDraft', 'Convocar soldados na invasão', o.autoDraft)}
       ${toggle('autoAccept', 'Aceitar viajantes se houver cama', o.autoAccept)}
       ${toggle('pauseOnRaid', 'Pausar quando a invasão começar', o.pauseOnRaid)}
+      ${choice('villages', 'Aldeias vizinhas', o.villages, [{ label: 'Pacíficas', v: 'peaceful' }, { label: 'Normais', v: 'normal' }, { label: 'Belicosas', v: 'hostile' }])}
       <div class="grid3" style="margin-top:12px"><button class="big" data-act="reset">Restaurar padrões</button><button class="big" data-act="close">Fechar</button></div>`;
     let html = build();
     const body = $('modal-body');
@@ -1421,7 +1422,7 @@ export class Hud {
       },
       reset: () => {
         resetSettings();
-        Object.assign(g.options, { raids: 'normal', needs: 1, crops: 1, maxColonists: 12, autoDraft: true, autoAccept: true, pauseOnRaid: false });
+        Object.assign(g.options, { raids: 'normal', needs: 1, crops: 1, maxColonists: 12, autoDraft: true, autoAccept: true, pauseOnRaid: false, villages: 'normal' });
         html = build();
         this.toast('Configurações restauradas');
       },
