@@ -86,7 +86,9 @@ export function sellPrice(v: Village, item: string): number {
   const stock = v.stock[item] ?? 0;
   const glut = Math.max(0.7, Math.min(1.15, 1.2 - stock / 120));
   const friend = v.allied ? 1.15 : v.relation >= 50 ? 1.08 : v.relation >= 25 ? 1.04 : 0.95;
-  return Math.max(1, Math.floor(ITEMS[item].value * c.buyMult * want * glut * friend));
+  const raw = Math.floor(ITEMS[item].value * c.buyMult * want * glut * friend);
+  // Margem da casa: nunca paga mais que 75% do preço pelo qual venderia o mesmo item (sem moedeiro infinito).
+  return Math.max(1, Math.min(raw, Math.floor(buyPrice(v, item, Infinity) * 0.75)));
 }
 
 /** O que a aldeia vende agora: [item, quantidade, preço]. */
@@ -123,7 +125,7 @@ export function buyFrom(g: Game, v: Village, item: string, qty: number): string 
   const at = dropPoint(g);
   g.produce(item, n, at.x, at.y);
   ledger(g, `Comprou ${n}× ${ITEMS[item].name} de ${v.name}`, -cost);
-  addRelation(g, v, Math.min(1.2, cost / 60));
+  if (v.relation < 65) addRelation(g, v, Math.min(1.2, cost / 60));
   v.contact = g.tick;
   return `Comprou ${n}× ${ITEMS[item].name} por ${cost} 🪙`;
 }
@@ -143,7 +145,7 @@ export function sellTo(g: Game, v: Village, item: string, qty: number): string {
   v.stock[item] = Math.min(400, (v.stock[item] ?? 0) + n);
   v.trade += gain;
   ledger(g, `Vendeu ${n}× ${ITEMS[item].name} a ${v.name}`, gain);
-  addRelation(g, v, Math.min(1.4, gain / 60));
+  if (v.relation < 65) addRelation(g, v, Math.min(1.4, gain / 60));
   v.contact = g.tick;
   return `Vendeu ${n}× ${ITEMS[item].name} por ${gain} 🪙`;
 }

@@ -241,7 +241,7 @@ export class Game {
   vrng: Random = newVillageRng(0);
   /** Habitantes e visitantes das aldeias (transitórios, não vão para o save). */
   /** Moedas da colônia e o livro-caixa (últimas transações). */
-  gold = 60;
+  gold = 100;
   ledger: LedgerEntry[] = [];
   /** Cartas de aldeias e represálias agendadas. */
   letters: Letter[] = [];
@@ -3614,7 +3614,7 @@ export class Game {
     this.autoDrafted = s.autoDrafted ?? false;
     this.options = sanitizeOptions(s.options);
     this.villages = structuredClone(s.villages ?? []);
-    this.gold = s.gold ?? 60;
+    this.gold = s.gold ?? 100;
     this.ledger = structuredClone(s.ledger ?? []);
     this.letters = structuredClone(s.letters ?? []);
     this.grudges = structuredClone(s.grudges ?? []);

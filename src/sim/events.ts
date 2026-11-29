@@ -601,9 +601,9 @@ export function updateEvents(g: Game): void {
       maybeGift(g, v);
       maybeScout(g, v);
       // Aldeias hostis e fortes podem cercar a colônia.
-      if (v.discovered && stanceOf(v) === 'hostile' && !g.raid && !g.grudges.some((k) => k.village === v.id) && g.tick - v.lastRaid > DAY_TICKS * 3 && g.options.raids !== 'off') {
+      if (v.discovered && stanceOf(v) === 'hostile' && !g.raid && !g.grudges.some((k) => k.village === v.id) && g.tick > DAY_TICKS * 10 && g.tick - v.lastRaid > DAY_TICKS * 7 && g.options.raids !== 'off') {
         const ratio = villagePower(v) / Math.max(1, squadPower(g));
-        const chance = CULTURES[v.culture].aggression * (v.war ? 0.5 : 0.22) * Math.min(1.5, 0.5 + ratio * 0.5);
+        const chance = CULTURES[v.culture].aggression * (v.war ? 0.2 : 0.09) * Math.min(1.5, 0.5 + ratio * 0.5);
         if (g.vrng.next() < chance) g.scheduleVillageRaid(v, Math.min(1.1, 0.6 + ratio * 0.25));
       }
     }

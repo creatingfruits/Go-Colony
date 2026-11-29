@@ -20,7 +20,7 @@ const MIX: Record<Culture, [number, number, number]> = {
 };
 
 /** Valor do tributo que a aldeia exige para recolher o exército. */
-export const tributeFor = (v: Village, size: number): number => Math.round(50 + size * 11 + v.tier * 25);
+export const tributeFor = (v: Village, size: number): number => Math.round(40 + size * 9 + v.tier * 20);
 
 /** De que lado da colônia fica a aldeia. */
 function sideOf(g: Game, v: Village): 0 | 1 | 2 | 3 {
@@ -32,7 +32,10 @@ function sideOf(g: Game, v: Village): 0 | 1 | 2 | 3 {
 /** A aldeia cerca a colônia: o exército se posta em arco, fora do território, e envia um ultimato. */
 export function startVillageSiege(g: Game, v: Village, power: number): void {
   const def = CULTURES[v.culture];
-  const n = Math.max(3, Math.min(24, Math.round(v.guards * 0.65 * power + (v.tier >= 2 ? 1 : 0))));
+  // Cercos começam leves e crescem com o tempo (o jogador precisa de uns dias para se preparar).
+  const ramp = Math.max(0.5, Math.min(1, 0.55 + (g.tick / DAY_TICKS - 10) / 25));
+  const intel = g.tick - v.lastScout < DAY_TICKS * 2 ? 1.12 : 1;
+  const n = Math.max(3, Math.min(20, Math.round(v.guards * 0.55 * power * ramp * intel + (v.tier >= 2 ? 1 : 0))));
   const side = sideOf(g, v);
   const anchor = raidAnchor(g, side, Math.round(g.colony.r + 22));
   const scale = 1 + v.tier * 0.22 + villageLevel(v) * 0.04;
