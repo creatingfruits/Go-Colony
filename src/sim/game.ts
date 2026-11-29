@@ -256,6 +256,8 @@ export class Game {
   npcsOf = new Set<number>();
   /** Árvores e pedras perto de cada aldeia (cache temporário para os aldeões). */
   treeCache = new Map<number, { at: number; list: number[] }>();
+  /** Quando cada colono pode conversar de novo com aldeões (transitório). */
+  talkAt = new Map<number, number>();
   activeVillages = new Set<number>();
   /** Ponto que o jogador está vendo (tiles); as aldeias perto dele ficam ativas. */
   viewer: { x: number; y: number } | null = null;

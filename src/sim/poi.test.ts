@@ -199,3 +199,23 @@ describe('covil de bandidos', () => {
     for (let i = 0; i < 100; i++) k.step();
   });
 });
+
+describe('covil revelado por outros meios', () => {
+  it('se um covil é revelado (fofoca, contador de histórias), os bandidos existem e o saque não é de graça', () => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    const p = poiOf(g, 'bandits');
+    p.discovered = true; // revelado sem ninguém ter ido lá
+    for (let i = 0; i < 40; i++) g.step();
+    expect(p.spawned).toBe(true);
+    expect(g.enemies.filter((e) => e.poi === p.id).length).toBeGreaterThanOrEqual(5);
+    const gold = g.gold;
+    const c = g.colonists[0];
+    c.x = c.fx = p.x + 9;
+    c.y = c.fy = p.y;
+    g.step();
+    g.step();
+    expect(p.done).toBe(false);
+    expect(g.gold).toBe(gold);
+  });
+});

@@ -978,7 +978,8 @@ export class Renderer {
     drawPerson(ctx, look, pose);
     ctx.restore();
     if (n.hp < n.maxHp) hpBars.push([feetX, feetY - 19, n.hp / n.maxHp]);
-    if (n.kind === 'scout' || n.kind === 'envoy' || n.kind === 'merchant') labels.push([`${def.icon} ${v.name}`, px + 8, py - 3]);
+    if (n.tag) labels.push([n.tag, px + 8, py - 3]);
+    else if (n.kind === 'scout' || n.kind === 'envoy' || n.kind === 'merchant') labels.push([`${def.icon} ${v.name}`, px + 8, py - 3]);
     void T;
   }
 

@@ -424,9 +424,9 @@ export function describe(game: Game, sel: Selection): Card | null {
       ['Cultura', c.name],
       ['Postura', `${STANCE_ICON[st]} ${STANCE_NAME[st]} (relação ${Math.round(v.relation)})`],
     ];
-    if (n.mission) lines.push(['Missão', { letter: 'Entregando uma carta', trade: 'Comerciando', scout: 'Observando a colônia', gift: 'Trazendo um presente', visit: 'Visitando', leave: 'Voltando para casa' }[n.mission.type]]);
+    if (n.mission) lines.push(['Missão', { letter: 'Entregando uma carta', trade: 'Comerciando', scout: 'Observando a colônia', gift: 'Trazendo um presente', visit: 'Visitando a colônia', leave: 'Voltando para casa', travel: 'Em viagem para outra aldeia' }[n.mission.type]]);
     else if (n.act) lines.push(['Fazendo', { bend: 'Cuidando da lavoura', stoke: 'Trabalhando o metal', saw: 'Serrando', stir: 'Cozinhando', weave: 'Tecendo', scrape: 'Curtindo couro', crank: 'Moendo grãos', meditate: 'Estudando', talk: 'Conversando', carry: 'Carregando', observe: 'Observando' }[n.act] ?? 'Trabalhando']);
-    return { title: kind, icon: c.icon, lines, actions: [{ label: '🏘️ Ver aldeia', act: 'villageOf' }] };
+    return { title: n.tag ?? kind, icon: c.icon, lines, actions: [{ label: '🏘️ Ver aldeia', act: 'villageOf' }] };
   }
   if (sel.type === 'colonist') {
     const c = game.colonists.find((k) => k.id === sel.id);

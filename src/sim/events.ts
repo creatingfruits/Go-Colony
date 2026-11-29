@@ -7,6 +7,7 @@ import type { Game } from './game';
 import { moveAlong, spawnNpc, type Npc } from './npc';
 import { findPath, pathPolicy } from './pathfinding';
 import { standDownSiege } from './siege';
+import { applyVisit, arriveCaravan, updateLife } from './life';
 import { stanceOf, villageStrength, type Village } from './village';
 import type { Colonist } from './types';
 
@@ -15,7 +16,7 @@ import type { Colonist } from './types';
  * ajuda sem pedir nada, relações que mudam com o tempo e guerras entre aldeias.
  */
 
-export type LetterKind = 'greeting' | 'trade' | 'aid' | 'alliance' | 'festival' | 'ultimatum' | 'warning' | 'gift' | 'peace' | 'thanks' | 'news';
+export type LetterKind = 'greeting' | 'trade' | 'aid' | 'alliance' | 'festival' | 'ultimatum' | 'warning' | 'gift' | 'peace' | 'thanks' | 'news' | 'deal';
 
 export interface Letter {
   id: number;
@@ -67,7 +68,7 @@ function visitTarget(g: Game, v: Village): { x: number; y: number } | null {
   return walkableNear(g, Math.round(c.x + (dx / len) * r), Math.round(c.y + (dy / len) * r), 5);
 }
 
-function spawnVisitor(g: Game, v: Village, kind: 'scout' | 'envoy' | 'merchant', mission: NonNullable<Npc['mission']>, from = 40): Npc | null {
+export function spawnVisitor(g: Game, v: Village, kind: 'scout' | 'envoy' | 'merchant', mission: NonNullable<Npc['mission']>, from = 40): Npc | null {
   const start = approachPoint(g, v, from);
   const target = visitTarget(g, v);
   if (!start || !target) return null;
@@ -119,6 +120,8 @@ function build(v: Village, kind: LetterKind, d: Letter['data'] = {}): Pick<Lette
       return { title: 'Um presente', text: `Soubemos que passam dificuldades. Enviamos ${d.amount} ${ITEMS[d.item!].name.toLowerCase()}${d.item2 ? ` e ${d.amount2} ${ITEMS[d.item2].name.toLowerCase()}` : ''}, sem pedir nada em troca.${sign}`, options: [{ id: 'ok', label: 'Agradecer' }] };
     case 'peace':
       return { title: 'Proposta de paz', text: `A guerra nos desgasta a todos. Aceitamos a paz, sem tributo, se cessarem as hostilidades.${sign}`, options: [{ id: 'accept', label: 'Aceitar a paz' }, { id: 'refuse', label: 'Continuar a guerra' }] };
+    case 'deal':
+      return { title: 'Pechincha de viajante', text: `Um mascate de passagem oferece ${d.amount}× ${ITEMS[d.item!].name.toLowerCase()} por apenas ${d.amount2} moedas. Só hoje!`, options: [{ id: 'buy', label: `Comprar por ${d.amount2} 🪙` }, { id: 'decline', label: 'Dispensar' }] };
     case 'thanks':
       return { title: 'Agradecimento', text: `Seu comércio trouxe prosperidade à nossa aldeia. Contem conosco.${sign}`, options: [{ id: 'ok', label: 'De nada' }] };
     default:
@@ -193,6 +196,17 @@ export function answerLetter(g: Game, id: number, option: string): string {
       return done('Resposta enviada.');
     case 'warning':
       return done('Aviso recebido.');
+    case 'deal': {
+      if (option !== 'buy') return done('Dispensado.');
+      const price = l.data?.amount2 ?? 0;
+      const item = l.data?.item ?? 'gem';
+      if (g.gold < price) return `Faltam moedas (${price}).`;
+      g.gold -= price;
+      const at = g.cache.stock[0] !== undefined ? { x: g.cache.stock[0] % g.world.width, y: Math.floor(g.cache.stock[0] / g.world.width) } : colonyTarget(g);
+      g.produce(item, l.data?.amount ?? 1, at.x, at.y);
+      ledger(g, `Pechincha: ${l.data?.amount}× ${ITEMS[item].name}`, -price);
+      return done('Negócio fechado!');
+    }
     case 'trade':
       if (option !== 'accept') return done('Recusado.');
       v.caravanUntil = g.tick + DAY_TICKS;
@@ -560,6 +574,19 @@ function missionStep(g: Game, n: Npc): void {
       leave(g, n);
       break;
     }
+    case 'visit':
+      if (n.act !== 'talk') {
+        n.act = 'talk';
+        n.wait = 420;
+        applyVisit(g, n);
+        break;
+      }
+      leave(g, n);
+      break;
+    case 'travel':
+      arriveCaravan(g, n);
+      g.npcs = g.npcs.filter((k) => k !== n);
+      break;
     case 'leave':
       g.npcs = g.npcs.filter((k) => k !== n);
       break;
@@ -635,4 +662,5 @@ export function updateEvents(g: Game): void {
     }
   }
   if (g.tick % (DAY_TICKS / 2) === DAY_TICKS / 4 && g.tick > 0) villageWars(g);
+  updateLife(g);
 }

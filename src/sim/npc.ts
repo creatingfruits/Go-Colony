@@ -31,7 +31,7 @@ export interface Npc {
   wait: number;
   act: string | null;
   /** Missão de visitante (carta, comércio, observação...). */
-  mission?: { type: 'letter' | 'trade' | 'scout' | 'gift' | 'visit' | 'leave'; until: number; tx: number; ty: number; payload?: string };
+  mission?: { type: 'letter' | 'trade' | 'scout' | 'gift' | 'visit' | 'leave' | 'travel'; until: number; tx: number; ty: number; payload?: string };
   hp: number;
   maxHp: number;
   pendingRole?: string;
@@ -42,6 +42,8 @@ export interface Npc {
   plan?: { kind: 'chop' | 'mine' | 'field' | 'work' | 'sleep' | 'social' | 'drop' | 'patrol'; tile: number; target?: number };
   /** Item levado nos braços (madeira, pedra, colheita). */
   carry?: string | null;
+  /** Rótulo mostrado sobre visitantes (ex.: "🎵 Bardo"). */
+  tag?: string;
   /** Dormindo (deitado). */
   lying?: boolean;
   /** Tile de casa (onde dorme). */

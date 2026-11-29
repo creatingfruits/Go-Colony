@@ -24,8 +24,9 @@ export interface Poi {
   done: boolean;
   /** Só pode ser usado de novo depois deste tick (locais reutilizáveis). */
   cooldown: number;
-  /** Covil de bandidos: já foi provocado (alguém chegou perto). */
+  /** Covil de bandidos: já foi provocado (alguém chegou perto) e se os bandidos já foram criados. */
   provoked?: boolean;
+  spawned?: boolean;
 }
 
 export const POI_INFO: Record<PoiKind, { name: string; icon: string; intro: string }> = {
@@ -378,7 +379,6 @@ export function updatePois(g: Game): void {
       const finder = g.colonists.find((c) => Math.hypot(c.x - p.x, c.y - p.y) <= 12);
       if (finder || (g.viewer && Math.hypot(g.viewer.x - p.x, g.viewer.y - p.y) <= 13)) {
         p.discovered = true;
-        if (p.kind === 'bandits') spawnBandits(g, p); // os bandidos só "existem" depois que alguém chega perto
         const info = POI_INFO[p.kind];
         g.alert('visitor', `${info.icon} Descoberta: ${info.name}`);
         g.log(`${info.icon} ${finder ? `${finder.name} descobriu` : 'Você avistou'}: ${info.name}. ${info.intro}`, p.kind === 'bandits' ? 'bad' : 'good');
@@ -388,6 +388,11 @@ export function updatePois(g: Game): void {
     if (!p.discovered) continue;
     if (p.kind === 'bandits') {
       if (p.done) continue;
+      // Os bandidos só passam a existir depois que o covil é descoberto (por qualquer meio).
+      if (!p.spawned) {
+        p.spawned = true;
+        spawnBandits(g, p);
+      }
       const guards = g.enemies.filter((e) => e.poi === p.id);
       // Alguém chegou perto: os bandidos largam a posição e atacam.
       if (g.colonists.some((c) => Math.hypot(c.x - p.x, c.y - p.y) <= 13)) {
