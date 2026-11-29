@@ -98,7 +98,7 @@ export type {
 const TASK_WORK: Record<string, number> = { chop: CHOP_WORK, mine: MINE_WORK, fish: FISH_WORK, sow: 15, harvest: 15, eat: 8, haul: 2 };
 
 /** Segundos de aviso antes de uma invasão (em ticks). */
-const RAID_WARNING_TICKS = 900;
+const RAID_WARNING_TICKS = 3600;
 
 const EMOTE: Partial<Record<TaskKind, { text: string; always: boolean }>> = {
   chop: { text: '🪓', always: false },
@@ -169,7 +169,7 @@ export class Game {
   tick = 0;
   /** 0 = pausado, 1..3 = velocidade. */
   speed = 1;
-  nextRaid = DAY_TICKS * 5;
+  nextRaid = DAY_TICKS * 9;
   raid: RaidAlert | null = null;
   autoDrafted = false;
   lastAlert: AlertMsg = { tick: -9999, kind: 'info', text: '' };
@@ -1058,7 +1058,7 @@ export class Game {
     if (this.tick >= this.nextRaid) {
       const side = this.raid?.side ?? (this.rng.int(4) as 0 | 1 | 2 | 3);
       const n = spawnRaid(this, side, this.raid?.size ?? raidSize(this));
-      this.nextRaid = this.tick + DAY_TICKS * 3 + this.rng.int(DAY_TICKS * 2);
+      this.nextRaid = this.tick + DAY_TICKS * 6 + this.rng.int(DAY_TICKS * 3);
       if (n > 0) {
         this.raid = { phase: 'active', side, size: n, at: this.tick };
         this.alert('raid', `INVASÃO pelo ${SIDE_NAME[side]}! ${n} inimigos.`);
@@ -1620,6 +1620,9 @@ export class Game {
       }
     }
 
+    if (c.task && !c.task.manual && this.tick % 20 === c.id % 20 && this.preemptForPriority(c)) {
+      // volta para decidir já neste tick
+    }
     if (c.task?.kind === 'hunt') {
       this.huntStep(c, c.task);
       return;
@@ -1789,7 +1792,7 @@ export class Game {
   }
 
   /** Até 3 candidatos mais próximos, ignorando reservados e inalcançáveis. */
-  nearest(c: Colonist, kind: string, list: number[]): number[] {
+  nearest(c: Colonist, kind: string, list: number[], count = 6): number[] {
     const w = this.world;
     const scored: Array<[number, number]> = [];
     for (const i of list) {
@@ -1797,7 +1800,7 @@ export class Game {
       scored.push([manhattan(c.x, c.y, i % w.width, Math.floor(i / w.width)), i]);
     }
     scored.sort((a, b) => a[0] - b[0]);
-    return scored.slice(0, 3).map((s) => s[1]);
+    return scored.slice(0, count).map((s) => s[1]);
   }
 
   // ---------------------------------------------------------------- decisão
@@ -1836,6 +1839,80 @@ export class Game {
     if (c.squad && this.squad.patrolOn && !this.squad.drafted && this.tryPatrol(c)) return;
     if (this.rng.int(100) < 40 && this.tryChat(c)) return;
     if (!this.tryWander(c)) c.idle = 10;
+  }
+
+  /** Tipo de trabalho a que a tarefa pertence (null = não é trabalho de prioridade). */
+  workTypeOf(task: Task): WorkType | null {
+    switch (task.kind) {
+      case 'chop':
+        return 'chop';
+      case 'mine':
+        return 'mine';
+      case 'fish':
+      case 'hunt':
+        return 'fish';
+      case 'sow':
+      case 'harvest':
+        return 'farm';
+      case 'build':
+        return 'build';
+      case 'haul':
+      case 'supply':
+        return 'haul';
+      default:
+        return null;
+    }
+  }
+
+  /** Há trabalho livre deste tipo para o colono? (verificação barata, sem calcular caminhos) */
+  private workAvailable(c: Colonist, wt: WorkType): boolean {
+    const free = (kind: string, list: number[]): boolean => list.some((i) => !this.claims.has(`${kind}:${i}`) && !this.isUnreachable(kind, i) && !this.inForeignRoom(c, i));
+    switch (wt) {
+      case 'chop':
+        return free('chop', this.cache.chop);
+      case 'mine':
+        return free('mine', this.cache.mine);
+      case 'fish':
+        return free('fish', this.cache.fish) || this.animals.some((a) => a.marked && !this.claims.has(`hunt:${a.id}`));
+      case 'farm':
+        return free('harvest', this.cache.harvest) || free('sow', this.cache.sow);
+      case 'build':
+        for (const [i, b] of this.blueprints) if (bpReady(b) && !this.claims.has(`build:${i}`) && !this.isUnreachable('build', i)) return true;
+        return false;
+      case 'haul':
+        for (const [i, it] of this.items) if (this.world.zone[i] !== 1 && !this.claims.has(`item:${i}`) && !this.isUnreachable('haul', i) && it.count > 0) return true;
+        return false;
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * Prioridades valem também para quem já está trabalhando: se um trabalho mais importante
+   * (ou o que foi desligado) aparece, o colono larga a tarefa de menor prioridade — menos
+   * quando já carrega itens, está construindo/produzindo ou cumpre uma ordem direta.
+   */
+  private preemptForPriority(c: Colonist): boolean {
+    const task = c.task;
+    if (!task || c.focus || c.fighting || c.carrying) return false;
+    const cur = this.workTypeOf(task);
+    if (!cur) return false;
+    if ((task.kind === 'haul' || task.kind === 'supply') && task.phase !== 0) return false;
+    if (task.stage === 'work' && task.total - task.work > 0 && task.kind !== 'chop' && task.kind !== 'mine') return false;
+    const curP = c.work[cur] === 0 ? 4 : c.work[cur];
+    for (const wt of this.workOrder(c)) {
+      const p = c.work[wt];
+      if (p === 0 || p >= curP || wt === cur) continue;
+      if (!this.workAvailable(c, wt)) continue;
+      this.abortTask(c);
+      c.idle = 0;
+      return true;
+    }
+    if (c.work[cur] === 0) {
+      this.abortTask(c);
+      return true;
+    }
+    return false;
   }
 
   tryWorkType(c: Colonist, wt: WorkType): boolean {

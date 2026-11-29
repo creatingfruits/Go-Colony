@@ -46,6 +46,8 @@ export interface Task {
   aux: number;
   claims: string[];
   version: number;
+  /** Veio de uma ordem direta do jogador: nunca é trocada por prioridade. */
+  manual?: boolean;
 }
 
 export interface Item {

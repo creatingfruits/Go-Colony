@@ -139,6 +139,7 @@ export function runCommand(g: Game, c: Colonist): boolean {
     const cmd = c.cmds[0];
     const r = start(g, c, cmd);
     if (r === 'started') {
+      if (c.task) c.task.manual = true;
       // "Levar materiais" continua na fila até a obra receber tudo.
       if (cmd.k !== 'supply') c.cmds.shift();
       return true;

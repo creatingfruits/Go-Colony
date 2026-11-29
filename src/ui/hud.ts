@@ -32,6 +32,7 @@ import { commandOptions, issueCommand } from '../sim/commands';
 import { stackMax, isGear } from '../data/defs';
 import { hasIngredients, recipeCost, recipeTitle } from '../sim/craft';
 import {
+  ticksPerSecond,
   TICKS_PER_MONTH,
   dayNumber,
   formatClock,
@@ -998,7 +999,7 @@ export class Hud {
       () => {
         const rows = g.offers
           .map((o) => {
-            const left = Math.max(0, Math.ceil((o.until - g.tick) / 10 / Math.max(1, g.speed)));
+            const left = Math.max(0, Math.ceil((o.until - g.tick) / ticksPerSecond(g.speed)));
             const why = { wanderer: 'Viajante', refugee: 'Refugiado (chega com fome)', recruit: 'Respondeu ao anúncio' }[o.kind];
             return `<div class="unit"><div class="uh"><b>${ROLE_ICON[o.role]} ${o.name}</b><span>${ROLE_NAME[o.role]}</span></div>
               <small>${why} · decide em ${left}s</small>
@@ -1148,7 +1149,7 @@ export class Hud {
     let html = '';
     let cls = '';
     if (g.raid?.phase === 'warning') {
-      const secs = Math.max(0, Math.ceil((g.raid.at - g.tick) / 10 / Math.max(1, g.speed)));
+      const secs = Math.max(0, Math.ceil((g.raid.at - g.tick) / ticksPerSecond(g.speed)));
       html = `<span>⚠️ Batedores no <b>${SIDE_NAME[g.raid.side].toUpperCase()}</b> · invasão em ${secs}s</span><button data-go="look">Ver</button>`;
       cls = 'warn';
     } else if (g.raid?.phase === 'active' && foes > 0) {

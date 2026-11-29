@@ -2079,3 +2079,81 @@ describe('atrair novos colonos', () => {
     expect(found).toBe(true);
   });
 });
+
+describe('prioridade de trabalho', () => {
+  const prep = () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    for (let dy = -9; dy <= 9; dy++) for (let dx = -9; dx <= 9; dx++) {
+      const i = g.world.index(cx + dx, cy + dy);
+      g.world.tiles[i] = Tile.Grass;
+      g.world.trees[i] = 0;
+      g.world.ore[i] = 0;
+      g.world.structure[i] = 0;
+    }
+    g.items.clear();
+    const c = g.colonists[0];
+    for (const k of g.colonists) {
+      k.equipCheck = Infinity;
+      k.stashAt = Infinity;
+      if (k !== c) {
+        k.x = k.fx = cx - 30;
+        for (const wt of Object.keys(k.work)) k.work[wt as keyof typeof k.work] = 0;
+      }
+    }
+    c.x = c.fx = cx;
+    c.y = c.fy = cy;
+    for (const wt of Object.keys(c.work)) c.work[wt as keyof typeof c.work] = 0;
+    const tree = g.world.index(cx + 5, cy);
+    g.world.trees[tree] = 1;
+    g.world.designation[tree] = 1;
+    const rock = g.world.index(cx - 5, cy);
+    g.world.tiles[rock] = Tile.Stone;
+    g.world.designation[rock] = 2;
+    g.refreshCache();
+    return { g, c, cx, cy, tree, rock };
+  };
+
+  it('escolhe primeiro o trabalho de maior prioridade, mesmo o mais longe', () => {
+    const { g, c, rock } = prep();
+    c.work.chop = 2;
+    c.work.mine = 1; // minerar é prioridade 1, apesar de a árvore estar tão perto quanto a pedra
+    run(g, 6);
+    expect(c.task?.kind).toBe('mine');
+    expect(c.task && g.world.index(c.task.tx, c.task.ty)).toBe(rock);
+  });
+
+  it('larga a tarefa de menor prioridade quando surge uma mais importante', () => {
+    const { g, c, tree } = prep();
+    c.work.mine = 3;
+    run(g, 6);
+    expect(c.task?.kind).toBe('mine');
+    // De repente cortar vira prioridade 1.
+    c.work.chop = 1;
+    run(g, 45);
+    expect(c.task?.kind === 'chop' || g.world.trees[tree] === 0).toBe(true);
+  });
+
+  it('desligar um tipo de trabalho interrompe a tarefa em andamento', () => {
+    const { g, c } = prep();
+    c.work.mine = 1;
+    run(g, 6);
+    expect(c.task?.kind).toBe('mine');
+    c.work.mine = 0;
+    run(g, 45);
+    expect(c.task?.kind).not.toBe('mine');
+  });
+
+  it('ordens diretas do jogador nunca são trocadas por prioridade', () => {
+    const { g, c, cx, cy } = prep();
+    const rock = g.world.index(cx - 5, cy);
+    c.work.mine = 3;
+    g.command(c.id, { k: 'tile', job: 'mine', idx: rock });
+    run(g, 6);
+    expect(c.task?.kind).toBe('mine');
+    expect(c.task?.manual).toBe(true);
+    c.work.chop = 1;
+    run(g, 50);
+    expect(c.task?.kind === 'mine' || g.world.designation[rock] === 0).toBe(true);
+  });
+});

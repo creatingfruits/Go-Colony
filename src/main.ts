@@ -5,7 +5,7 @@ import { SURFACE_W } from './sim/world';
 import { ITEMS, STRUCTS } from './data/defs';
 import { Camera } from './render/camera';
 import { Renderer } from './render/renderer';
-import { Game, TICKS_PER_SECOND } from './sim/game';
+import { Game, ticksPerSecond } from './sim/game';
 import { clearSave, loadSave, writeSave } from './storage';
 import { Hud } from './ui/hud';
 import { attachInput } from './ui/input';
@@ -99,7 +99,7 @@ async function boot(): Promise<void> {
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
     if (game.speed > 0) {
-      acc += dt * TICKS_PER_SECOND * game.speed;
+      acc += dt * ticksPerSecond(game.speed);
       let n = 0;
       while (acc >= 1 && n < 30) {
         game.step();

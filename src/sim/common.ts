@@ -1,4 +1,8 @@
 export const TICKS_PER_SECOND = 10;
+/** Multiplicador de cada botão de velocidade (índice = game.speed): 1x, 2x e 4x do ritmo-base de 30 ticks/s. */
+export const SPEED_MULT = [0, 3, 6, 12];
+/** Ticks simulados por segundo real nesta velocidade (pausado conta como 1x, para estimativas). */
+export const ticksPerSecond = (speed: number): number => TICKS_PER_SECOND * SPEED_MULT[Math.max(1, Math.min(3, speed))];
 export const MOVE_TICKS = 4;
 /** Um dia dura 4 minutos a 1x. */
 export const DAY_TICKS = 2400;
