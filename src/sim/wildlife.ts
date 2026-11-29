@@ -21,7 +21,7 @@ export const ANIMAL_TYPES: Record<AnimalKind, AnimalType> = {
 };
 
 /** Quantidade máxima de animais selvagens na superfície. */
-export const WILDLIFE_CAP = 34;
+export const WILDLIFE_CAP = 90;
 
 const STEPS: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
@@ -64,9 +64,9 @@ export function spawnAnimal(g: Game, kind: AnimalKind, x: number, y: number): An
 /** Bandos de animais espalhados pelo mapa, longe do ponto de partida. */
 export function populateWildlife(g: Game): void {
   const kinds: Array<[AnimalKind, number, number]> = [
-    ['rabbit', 9, 3],
-    ['deer', 4, 3],
-    ['boar', 3, 2],
+    ['rabbit', 26, 3],
+    ['deer', 12, 3],
+    ['boar', 9, 2],
   ];
   for (const [kind, herds, size] of kinds) {
     for (let h = 0; h < herds; h++) spawnHerd(g, kind, size, 20);

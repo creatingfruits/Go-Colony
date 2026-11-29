@@ -44,7 +44,7 @@ import { carryBonus } from '../sim/gear';
 import { rowClass } from '../sim/formation';
 import { sizeRot } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS } from '../sim/storage';
-import { CENTER_X, CENTER_Y, SURFACE_H, SURFACE_W } from '../sim/world';
+import { raidAnchor } from '../sim/combat';
 import { Tile } from '../sim/world';
 import type { Camera } from './camera';
 import { Effects } from './effects';
@@ -985,8 +985,9 @@ export class Renderer {
     const points: Array<[number, number, string, number]> = [];
     if (game.raid.phase === 'warning') {
       const s = game.raid.side;
-      const wx = (s === 0 ? 2 : s === 1 ? SURFACE_W - 2 : CENTER_X) * TILE + 8;
-      const wy = (s === 2 ? 2 : s === 3 ? SURFACE_H - 2 : CENTER_Y) * TILE + 8;
+      const a = raidAnchor(game, s);
+      const wx = a.x * TILE + 8;
+      const wy = a.y * TILE + 8;
       points.push([wx * scale - ox, wy * scale - oy, '#ffb020', 0]);
     } else {
       let shown = 0;

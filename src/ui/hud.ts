@@ -1,5 +1,5 @@
-import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H, SURFACE_W } from '../sim/world';
-import { SIDE_NAME } from '../sim/combat';
+import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y } from '../sim/world';
+import { SIDE_NAME, raidAnchor } from '../sim/combat';
 import type { MineAccess, Stance } from '../sim/types';
 import { ARCHETYPE_INFO, ELEMENT_INFO, SPELLS } from '../data/spells';
 import { mageTitle } from '../sim/magic';
@@ -222,8 +222,8 @@ export class Hud {
         const foe = g.enemies.find((f) => !f.cave);
         if (g.raid.phase === 'active' && foe) this.camera.centerOn(foe.x, foe.y, v.w, v.h);
         else {
-          const s = g.raid.side;
-          this.camera.centerOn(s === 0 ? 4 : s === 1 ? SURFACE_W - 5 : CENTER_X, s === 2 ? 4 : s === 3 ? SURFACE_H - 5 : CENTER_Y, v.w, v.h);
+          const a = raidAnchor(g, g.raid.side);
+          this.camera.centerOn(a.x, a.y, v.w, v.h);
         }
       } else if (act === 'draft') g.setDrafted(true);
     });

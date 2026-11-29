@@ -77,16 +77,27 @@ export function raidSize(g: Game): number {
 
 export const SIDE_NAME = ['oeste', 'leste', 'norte', 'sul'] as const;
 
+/** De onde as invasões vêm: ~100 tiles da colônia (ou a borda, se mais perto), no lado indicado. */
+export function raidAnchor(g: Game, side: 0 | 1 | 2 | 3, dist = 100): { x: number; y: number } {
+  const cx = Math.round(g.colony.x);
+  const cy = Math.round(g.colony.y);
+  const dx = side === 0 ? -1 : side === 1 ? 1 : 0;
+  const dy = side === 2 ? -1 : side === 3 ? 1 : 0;
+  return { x: Math.max(3, Math.min(SURFACE_W - 4, cx + dx * dist)), y: Math.max(3, Math.min(SURFACE_H - 4, cy + dy * dist)) };
+}
+
 export function spawnRaid(g: Game, side: 0 | 1 | 2 | 3 = g.rng.int(4) as 0 | 1 | 2 | 3, n: number = raidSize(g)): number {
   const w = g.world;
   const days = g.tick / 2400;
   const scale = raidScale(g);
   let spawned = 0;
+  const anchor = raidAnchor(g, side);
   const counts: Record<string, number> = {};
   for (let tries = 0; tries < 300 && spawned < n; tries++) {
-    const p = g.rng.int(SURFACE_W - 8) + 4;
-    const x = side === 0 ? 1 : side === 1 ? SURFACE_W - 2 : p;
-    const y = side === 2 ? 1 : side === 3 ? SURFACE_H - 2 : p;
+    const lat = g.rng.int(61) - 30;
+    const back = g.rng.int(9) - 4;
+    const x = Math.max(2, Math.min(SURFACE_W - 3, anchor.x + (side < 2 ? back : lat)));
+    const y = Math.max(2, Math.min(SURFACE_H - 3, anchor.y + (side < 2 ? lat : back)));
     if (!w.isWalkable(x, y) || g.enemies.some((e) => e.x === x && e.y === y)) continue;
     const roll = g.rng.next();
     const kind: EnemyKind = roll < 0.2 && days > 5 ? 'brute' : roll < 0.45 && days > 2 ? 'archer' : 'raider';

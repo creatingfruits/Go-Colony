@@ -229,6 +229,8 @@ export class Game {
   bedOwner = new Map<number, number>();
   /** Dono do quarto de cada tile (-1 = sem dono), recalculado junto com o cache. */
   roomOwner = new Int16Array(WORLD_W * WORLD_H).fill(-1);
+  /** Aldeia dona de cada tile (0 = ninguém/colônia). Construções de aldeias ficam fora das listas da colônia. */
+  villageAt = new Uint8Array(WORLD_W * WORLD_H);
 
   // ---- estado interno (público para os módulos de sim/*)
   lastStockHint = -99999;
@@ -1657,31 +1659,47 @@ export class Game {
     const territory: Array<[number, number, number]> = [];
     const planting = isPlantingSeason(this.tick);
     const growing = seasonOf(this.tick) <= 2;
-    for (let i = 0; i < w.zone.length; i++) {
-      const d = w.designation[i];
+    const des = w.designation;
+    const zone = w.zone;
+    const struct = w.structure;
+    const floor = w.floor;
+    const cropArr = w.crop;
+    const width = w.width;
+    const surf = SURFACE_W;
+    const total = zone.length;
+    // A maior parte do mapa está vazia: um teste barato por tile evita todo o resto.
+    for (let i = 0; i < total; i++) {
+      const d = des[i];
+      const z = zone[i];
+      const s = struct[i];
+      const fl = floor[i];
+      if ((d | z | s | fl) === 0) continue;
       if (d === 1) c.chop.push(i);
       else if (d === 2) c.mine.push(i);
       else if (d === 3) c.fish.push(i);
-      const z = w.zone[i];
       if (z === 1) c.stock.push(i);
       else if (z === 2) {
-        const cr = w.crop[i];
+        const cr = cropArr[i];
         if (cr === 0) {
           if (planting && w.zoneCrop[i] > 0 && !w.trees[i]) c.sow.push(i);
         } else {
           const need = CROPS[cr].grow;
           if (grow && growing && w.growth[i] < need) {
             let rate = this.weather === 'rain' ? 15 : 10;
-            if (prevScare.some((s) => manhattan(s % w.width, Math.floor(s / w.width), i % w.width, Math.floor(i / w.width)) <= 4)) rate += 5;
+            if (prevScare.length > 0) {
+              const px = i % width;
+              const py = (i - px) / width;
+              if (prevScare.some((sc) => manhattan(sc % width, Math.floor(sc / width), px, py) <= 4)) rate += 5;
+            }
             w.growth[i] = Math.min(need, w.growth[i] + Math.max(1, Math.round(rate * this.options.crops)));
           }
           if (w.growth[i] >= need) {
             if (cr === FOREST_CROP) {
               // A muda virou árvore: marcada para cortar, e a zona replanta depois.
               w.trees[i] = 1 + ((i * 7 + 3) % 3);
-              w.crop[i] = 0;
+              cropArr[i] = 0;
               w.growth[i] = 0;
-              w.designation[i] = 1;
+              des[i] = 1;
               c.chop.push(i);
             } else {
               c.harvest.push(i);
@@ -1689,15 +1707,18 @@ export class Game {
           }
         }
       }
-      const s = w.structure[i];
-      if (i % w.width < SURFACE_W) {
+      if (s === 0 && fl === 0 && z === 0) continue;
+      // Construções de aldeias não são da colônia (camas, bancadas e baús delas não entram nas listas).
+      if (this.villageAt[i] !== 0) continue;
+      const x = i % width;
+      if (x < surf) {
         // Peso de cada coisa na definição do território.
         let weight = 0;
         if (s && s !== MINE_ENTRANCE && s !== STAIRS && (w.anchor[i] === 0 || w.anchor[i] - 1 === i)) {
-          const d = STRUCTS[s];
-          weight = d.comfort || d.station ? 3 : d.cat === 'wall' || d.cat === 'defense' ? 2 : 1;
-        } else if (w.floor[i] || z === 1 || z === 2) weight = 0.5;
-        if (weight) territory.push([i % w.width, Math.floor(i / w.width), weight]);
+          const def = STRUCTS[s];
+          weight = def.comfort || def.station ? 3 : def.cat === 'wall' || def.cat === 'defense' ? 2 : 1;
+        } else if (fl || z === 1 || z === 2) weight = 0.5;
+        if (weight) territory.push([x, (i - x) / width, weight]);
       }
       if (s && (w.anchor[i] === 0 || w.anchor[i] - 1 === i)) {
         const def = STRUCTS[s];
@@ -3421,7 +3442,7 @@ export class Game {
   snapshot(): Snapshot {
     const w = this.world;
     return {
-      v: 5,
+      v: 6,
       seed: this.seed,
       tick: this.tick,
       speed: this.speed,

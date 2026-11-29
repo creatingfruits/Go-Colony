@@ -393,7 +393,7 @@ export interface GameOptions {
 export const DEFAULT_OPTIONS: GameOptions = { raids: 'normal', needs: 1, crops: 1, maxColonists: 12, autoDraft: true, autoAccept: true, pauseOnRaid: false };
 
 export interface Snapshot {
-  v: 5;
+  v: 6;
   seed: number;
   tick: number;
   speed: number;

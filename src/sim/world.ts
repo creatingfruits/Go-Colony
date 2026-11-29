@@ -5,13 +5,13 @@ export const Tile = { Grass: 0, Dirt: 1, Stone: 2, Water: 3, Sand: 4, Shallow: 5
 export type TileType = (typeof Tile)[keyof typeof Tile];
 
 /** Superfície (esquerda) e subsolo (faixa à direita) dividem o mesmo grid. */
-export const SURFACE_W = 192;
-export const SURFACE_H = 160;
-export const CAVE_W = 96;
+export const SURFACE_W = 384;
+export const SURFACE_H = 320;
+export const CAVE_W = 128;
 export const WORLD_W = SURFACE_W + CAVE_W;
 export const WORLD_H = SURFACE_H;
-export const CENTER_X = 96;
-export const CENTER_Y = 80;
+export const CENTER_X = 192;
+export const CENTER_Y = 160;
 
 export class World {
   readonly tiles: Uint8Array;
