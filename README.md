@@ -31,6 +31,11 @@ Adicione `?debug=1` à URL para ver FPS e usar `window.__colony`; `?seed=123` mu
 - **Mapa grande e aberto** (192×160), com biomas, rios com vaus, montanhas e clareiras. A **mina** abre um subsolo separado (cavernas, minérios, cristais, monstros); a câmera mostra um andar por vez (botão ⬇️/⬆️).
 - **Armazenamento**: zonas de estoque com filtro (tudo, comida, materiais, equipamentos) e **baús** com 12 pilhas. Baús perto de estoques guardam o que sobra no chão; baús no quarto do colono são o armário pessoal dele (comida, café, equipamentos). Toque num baú para ver, filtrar e retirar itens.
 - **Vida selvagem e caça** (coelhos, cervos, javalis que revidam), carne e novas receitas, chuva e neve (chuva acelera as plantações), espantalho, eventos aleatórios (viajantes, meteoros, bandos de animais).
+- **Invasões com aviso**: batedores avistados (direção + contagem), alerta vermelho com setas para inimigos fora da tela, vinheta pulsante, som e soldados convocados automaticamente.
+- **Defesa de castelo**: paliçada, muralha ameada, portões (colonos passam, invasores quebram), torres de vigia (arqueiros atiram de cima, fora do corpo a corpo), posto avançado, espinhos e balista automática.
+- **Militares**: alerta, postura (segurar/defender/perseguir), ponto de encontro removível, ronda com pontos próprios, patrulha de soldados ociosos e postos individuais.
+- **Bolsas de carga** (couro, mochila, explorador): mais itens por viagem, exigem nível de Organização e ocupam o lugar da armadura.
+- **Novos colonos**: atratividade da colônia, viajantes e refugiados que pedem abrigo e Quadro de recrutamento com campanhas por função.
 - **Animações por atividade**: carregar nos braços, mexer panela, serrar, tecer, forjar, plantar, comer, conversar.
 - Salvamento automático em IndexedDB (versão 5; saves de versões anteriores não são compatíveis).
 
