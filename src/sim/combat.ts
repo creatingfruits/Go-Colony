@@ -113,6 +113,7 @@ export function damageStruct(g: Game, idx: number, dmg: number): void {
     w.structure[idx] = 0;
     g.structHp.delete(idx);
     g.bills.delete(idx);
+    g.spillChest(idx);
     g.emit({ k: 'crash', x: (idx % w.width) + 0.5, y: Math.floor(idx / w.width) + 0.5 });
     g.log(`${STRUCTS[kind].name} foi destruída!`, 'bad');
     g.refreshCache();

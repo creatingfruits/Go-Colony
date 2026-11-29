@@ -133,6 +133,8 @@ export interface Colonist {
   flash: number;
   lastChat: number;
   equipCheck: number;
+  /** Próxima vez em que pode abastecer o baú do próprio quarto. */
+  stashAt: number;
   social: number;
   groundSleep: number;
   bedBonus: number;
@@ -197,7 +199,7 @@ export interface Stats {
 }
 
 export interface Snapshot {
-  v: 4;
+  v: 5;
   seed: number;
   tick: number;
   speed: number;
@@ -219,6 +221,8 @@ export interface Snapshot {
   bills: Array<[number, Bill[]]>;
   structHp: Array<[number, number]>;
   beds: Array<[number, number]>;
+  chests: Array<[number, Item[]]>;
+  chestPreset: Array<[number, number]>;
   mineBuilt: boolean;
   workDone: Array<[number, number]>;
   colonists: Colonist[];

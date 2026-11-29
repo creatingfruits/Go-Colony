@@ -46,6 +46,7 @@ import { arriveCraft, completeCraft, tryCraft } from './craft';
 import { equipGear, findBetterGear, slotOf, toolPower, wear } from './gear';
 import { efficiency, moodFactors, walkSpeed } from './needs';
 import { findPath } from './pathfinding';
+import { CHEST_ID, CHEST_SLOTS, CHEST_STOCK_RADIUS, presetAccepts } from './storage';
 import { Random } from './rng';
 import type {
   Bill,
@@ -173,7 +174,15 @@ export class Game {
     bed: [] as number[],
     decor: [] as number[],
     table: [] as number[],
+    chest: [] as number[],
+    /** Baús que fazem parte de um estoque (fora de quartos). */
+    store: [] as number[],
+    /** Baú pessoal de cada colono (id → tile), nos quartos. */
+    own: new Map<number, number>(),
   };
+  /** Conteúdo dos baús (tile → pilhas) e o filtro de categoria de cada um. */
+  chests = new Map<number, Item[]>();
+  chestPreset = new Map<number, number>();
 
   constructor(
     readonly seed: number,
@@ -257,6 +266,7 @@ export class Game {
       flash: -999,
       lastChat: -9999,
       equipCheck: this.tick + this.rng.int(100),
+      stashAt: this.tick + 200 + this.rng.int(200),
       social: 0,
       groundSleep: 0,
       bedBonus: 0,
@@ -310,7 +320,7 @@ export class Game {
           const ny = y + dy;
           if (!w.isWalkable(nx, ny)) continue;
           const i = w.index(nx, ny);
-          if (w.crop[i] > 0 || this.blueprints.has(i)) continue;
+          if (w.crop[i] > 0 || this.blueprints.has(i) || w.structure[i] === CHEST_ID) continue;
           const it = this.items.get(i);
           if (!it) {
             const n = Math.min(remaining, max);
@@ -337,29 +347,141 @@ export class Game {
     return this.mineBuilt || !this.world.inCave(it.x);
   }
 
+  /** Pilhas disponíveis para a colônia: chão + baús que não são pessoais. */
+  private *shared(): Generator<[number, Item]> {
+    for (const e of this.items) yield e;
+    for (const [i, list] of this.chests) if (this.roomOwner[i] < 0) for (const it of list) yield [i, it];
+  }
+
+  /** Todas as pilhas (chão e baús, inclusive pessoais), cada uma com o tile onde está. */
+  *stacks(): Generator<[number, Item]> {
+    for (const e of this.items) yield e;
+    for (const [i, list] of this.chests) for (const it of list) yield [i, it];
+  }
+
   countItem(type: ItemType): number {
     let n = 0;
-    for (const it of this.items.values()) if (it.type === type && this.counts(it)) n += it.count;
+    for (const [, it] of this.shared()) if (it.type === type && this.counts(it)) n += it.count;
     return n;
   }
 
   countAll(): Record<ItemType, number> {
     const out: Record<ItemType, number> = {};
     for (const t of ITEM_ORDER) out[t] = 0;
-    for (const it of this.items.values()) if (this.counts(it)) out[it.type] = (out[it.type] ?? 0) + it.count;
+    for (const [, it] of this.shared()) if (this.counts(it)) out[it.type] = (out[it.type] ?? 0) + it.count;
     return out;
+  }
+
+  // ---- baús
+
+  isChest(i: number): boolean {
+    return this.world.structure[i] === CHEST_ID;
+  }
+
+  /** Pilha de `type` (ou a primeira) no tile: chão ou baú. */
+  itemAt(i: number, type?: ItemType | null): Item | undefined {
+    const list = this.chests.get(i);
+    if (list) return type ? list.find((s) => s.type === type) : list[0];
+    const it = this.items.get(i);
+    return it && (!type || it.type === type) ? it : undefined;
+  }
+
+  /** Quantos itens do tipo ainda cabem no baú. */
+  chestSpace(i: number, type: ItemType): number {
+    if (!this.isChest(i) || !presetAccepts(this.chestPreset.get(i) ?? 0, type)) return 0;
+    const list = this.chests.get(i) ?? [];
+    const max = stackMax(type);
+    let space = (CHEST_SLOTS - list.length) * max;
+    if (!isGear(type)) for (const s of list) if (s.type === type) space += max - s.count;
+    return space;
+  }
+
+  /** Guarda no baú; devolve o que não coube. */
+  chestAdd(i: number, type: ItemType, count: number, dur?: number): number {
+    if (!this.isChest(i) || !presetAccepts(this.chestPreset.get(i) ?? 0, type)) return count;
+    let list = this.chests.get(i);
+    if (!list) this.chests.set(i, (list = []));
+    const max = stackMax(type);
+    const x = i % this.world.width;
+    const y = Math.floor(i / this.world.width);
+    let left = count;
+    if (!isGear(type)) {
+      for (const s of list) {
+        if (s.type !== type || s.count >= max) continue;
+        const n = Math.min(left, max - s.count);
+        s.count += n;
+        left -= n;
+      }
+    }
+    while (left > 0 && list.length < CHEST_SLOTS) {
+      const n = Math.min(left, max);
+      list.push({ type, x, y, count: n, ...(isGear(type) ? { dur: dur ?? ITEMS[type].dur } : {}) });
+      left -= n;
+    }
+    return left;
+  }
+
+  /** Remove até `n` do tile (chão ou baú). Devolve o que saiu. */
+  takeAt(i: number, type: ItemType, n: number): { count: number; dur?: number } | null {
+    const list = this.chests.get(i);
+    if (list) {
+      const k = list.findIndex((s) => s.type === type);
+      if (k < 0) return null;
+      const s = list[k];
+      const count = Math.min(n, s.count);
+      s.count -= count;
+      const dur = s.dur;
+      if (s.count <= 0) list.splice(k, 1);
+      if (list.length === 0) this.chests.delete(i);
+      return { count, ...(dur !== undefined ? { dur } : {}) };
+    }
+    const it = this.items.get(i);
+    if (!it || it.type !== type) return null;
+    const count = Math.min(n, it.count);
+    it.count -= count;
+    if (it.count <= 0) this.items.delete(i);
+    return { count, ...(it.dur !== undefined ? { dur: it.dur } : {}) };
+  }
+
+  /** Esvazia o baú no chão (ao ser demolido ou destruído). */
+  spillChest(i: number): void {
+    const list = this.chests.get(i);
+    this.chests.delete(i);
+    this.chestPreset.delete(i);
+    if (!list) return;
+    const w = this.world;
+    for (const s of list) this.placeItem(s.type, s.count, i % w.width, Math.floor(i / w.width), s.dur);
+  }
+
+  /** O baú está num quarto de colono? Devolve o dono, ou -1. */
+  chestOwner(i: number): number {
+    return this.roomOwner[i];
+  }
+
+  /** Melhor baú de estoque com espaço para o item, perto de (fx, fy). */
+  findStoreChest(type: ItemType, fx: number, fy: number, maxDist = 40): number {
+    const w = this.world;
+    let best = -1;
+    let bestD = maxDist;
+    for (const i of this.cache.store) {
+      if (this.isUnreachable('dest', i) || this.chestSpace(i, type) <= 0) continue;
+      const d = manhattan(fx, fy, i % w.width, Math.floor(i / w.width));
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
   }
 
   /** Remove `n` itens do tipo (de qualquer pilha). Retorna false sem alterar nada se faltar. */
   consume(type: ItemType, n: number): boolean {
     if (this.countItem(type) < n) return false;
     let left = n;
-    for (const [i, it] of [...this.items]) {
+    for (const [i, it] of [...this.shared()]) {
       if (it.type !== type || !this.counts(it)) continue;
-      const take = Math.min(left, it.count);
-      it.count -= take;
-      left -= take;
-      if (it.count <= 0) this.items.delete(i);
+      const got = this.takeAt(i, type, left);
+      left -= got?.count ?? 0;
       if (left <= 0) break;
     }
     return true;
@@ -367,7 +489,7 @@ export class Game {
 
   wealth(): number {
     let sum = 0;
-    for (const it of this.items.values()) if (this.counts(it)) sum += (ITEMS[it.type]?.value ?? 0) * it.count;
+    for (const [, it] of this.stacks()) if (this.counts(it)) sum += (ITEMS[it.type]?.value ?? 0) * it.count;
     const s = this.world.structure;
     for (let i = 0; i < s.length; i++) {
       if (!s[i]) continue;
@@ -461,6 +583,7 @@ export class Game {
     this.structHp.delete(i);
     this.bills.delete(i);
     this.bedOwner.delete(i);
+    this.spillChest(i);
     const cost = STRUCTS[kind].cost;
     for (const t of Object.keys(cost)) this.placeItem(t, cost[t]!, i % w.width, Math.floor(i / w.width));
     this.refreshCache();
@@ -510,7 +633,7 @@ export class Game {
         if (what === 'forest') crop = FOREST_CROP;
         if (what === 'stock') {
           w.zone[i] = 1;
-          w.zoneCrop[i] = 0;
+          w.zoneCrop[i] = crop; // filtro de categoria do estoque (0 = tudo)
           w.crop[i] = 0;
           w.growth[i] = 0;
           n++;
@@ -725,7 +848,7 @@ export class Game {
     const w = this.world;
     const c = this.cache;
     c.chop.length = c.mine.length = c.fish.length = c.sow.length = c.harvest.length = 0;
-    c.stock.length = c.station.length = c.bed.length = c.decor.length = c.table.length = 0;
+    c.stock.length = c.station.length = c.bed.length = c.decor.length = c.table.length = c.chest.length = 0;
     const planting = isPlantingSeason(this.tick);
     const growing = seasonOf(this.tick) <= 2;
     for (let i = 0; i < w.zone.length; i++) {
@@ -763,9 +886,39 @@ export class Game {
         if (def.comfort) c.bed.push(i);
         if (def.beauty) c.decor.push(i);
         if (s === TABLE_ID) c.table.push(i);
+        if (s === CHEST_ID) c.chest.push(i);
       }
     }
     this.computeRooms();
+    this.classifyChests();
+  }
+
+  /** Baús em quartos são pessoais; os perto de estoques guardam o que sobra no chão. */
+  private classifyChests(): void {
+    const w = this.world;
+    const c = this.cache;
+    c.store.length = 0;
+    c.own.clear();
+    for (const i of [...this.chests.keys()]) if (w.structure[i] !== CHEST_ID) this.spillChest(i);
+    for (const i of c.chest) {
+      const owner = this.roomOwner[i];
+      if (owner >= 0) {
+        if (!c.own.has(owner)) c.own.set(owner, i);
+        continue;
+      }
+      const x = i % w.width;
+      const y = Math.floor(i / w.width);
+      let near = false;
+      for (let dy = -CHEST_STOCK_RADIUS; dy <= CHEST_STOCK_RADIUS && !near; dy++) {
+        for (let dx = -CHEST_STOCK_RADIUS; dx <= CHEST_STOCK_RADIUS; dx++) {
+          if (w.inBounds(x + dx, y + dy) && w.zone[w.index(x + dx, y + dy)] === 1) {
+            near = true;
+            break;
+          }
+        }
+      }
+      if (near) c.store.push(i);
+    }
   }
 
   /**
@@ -1138,6 +1291,7 @@ export class Game {
       c.equipCheck = this.tick + 150;
       if (this.tryEquip(c)) return;
     }
+    if (this.tick >= c.stashAt && this.tryStash(c)) return;
     if (c.idle > 0) {
       c.idle--;
       return;
@@ -1175,9 +1329,14 @@ export class Game {
 
   /** Escolhe o melhor item para a necessidade. Retorna o índice do tile ou -1. */
   findConsumable(c: Colonist, need: 'hunger' | 'energy' | 'heal' | 'mood'): number {
-    let best = -1;
+    return this.findConsumableStack(c, need)?.i ?? -1;
+  }
+
+  findConsumableStack(c: Colonist, need: 'hunger' | 'energy' | 'heal' | 'mood'): { i: number; type: ItemType } | null {
+    let best: { i: number; type: ItemType } | null = null;
     let bestScore = -Infinity;
-    for (const [i, it] of this.items) {
+    const own = this.cache.own.get(c.id);
+    for (const [i, it] of this.stacks()) {
       const d = ITEMS[it.type];
       if (this.claims.has(`item:${i}`) || this.isUnreachable('eat', i) || this.inForeignRoom(c, i)) continue;
       let value = 0;
@@ -1188,25 +1347,26 @@ export class Game {
       if (value <= 0) continue;
       // Comida pronta é preferida; ingredientes crus só quando necessário.
       const raw = need === 'hunger' && d.cat === 'food' && !d.mood ? 15 : 0;
-      const score = value * 1.5 - raw - manhattan(c.x, c.y, it.x, it.y);
+      // A despensa do próprio quarto vem primeiro.
+      const score = value * 1.5 - raw - manhattan(c.x, c.y, it.x, it.y) + (i === own ? 25 : 0);
       if (score > bestScore) {
         bestScore = score;
-        best = i;
+        best = { i, type: it.type };
       }
     }
     return best;
   }
 
   tryConsume(c: Colonist, need: 'hunger' | 'energy' | 'heal' | 'mood'): boolean {
-    const i = this.findConsumable(c, need);
-    if (i < 0) {
+    const found = this.findConsumableStack(c, need);
+    if (!found) {
       if (need === 'hunger' && c.hunger < 35 && !c.bubble && this.rng.int(100) < 3) this.say(c, '😫', 50);
       return false;
     }
-    return this.startConsume(c, i);
+    return this.startConsume(c, found.i, found.type);
   }
 
-  startConsume(c: Colonist, i: number): boolean {
+  startConsume(c: Colonist, i: number, type?: ItemType): boolean {
     const w = this.world;
     const tx = i % w.width;
     const ty = Math.floor(i / w.width);
@@ -1215,7 +1375,9 @@ export class Game {
       this.markUnreachable('eat', i);
       return false;
     }
-    return this.begin(c, 'eat', { tx, ty, sx: tx, sy: ty }, path, TASK_WORK.eat, [`item:${i}`]);
+    return this.begin(c, 'eat', { tx, ty, sx: tx, sy: ty }, path, TASK_WORK.eat, [`item:${i}`], {
+      itemType: type ?? this.itemAt(i)?.type ?? null,
+    });
   }
 
   // ---- sono
@@ -1279,14 +1441,14 @@ export class Game {
 
   private tryDeliver(c: Colonist): boolean {
     const carry = c.carrying!;
-    const dest = this.findStockTile(carry.type, c.x, c.y);
+    const dest = this.findStockDest(carry.type, c.x, c.y);
     if (dest >= 0) {
       const w = this.world;
       const dx = dest % w.width;
       const dy = Math.floor(dest / w.width);
       const path = findPath(w, c.x, c.y, dx, dy);
       if (path) {
-        return this.begin(c, 'haul', { tx: dx, ty: dy, sx: dx, sy: dy }, path, TASK_WORK.haul, [`dest:${dest}`], {
+        return this.begin(c, 'haul', { tx: dx, ty: dy, sx: dx, sy: dy }, path, TASK_WORK.haul, this.isChest(dest) ? [] : [`dest:${dest}`], {
           phase: 1,
           dest,
         });
@@ -1308,6 +1470,7 @@ export class Game {
       const x = i % w.width;
       const y = Math.floor(i / w.width);
       if (!w.isWalkable(x, y)) continue;
+      if (!presetAccepts(w.zoneCrop[i], type) || w.structure[i] === CHEST_ID) continue;
       const it = this.items.get(i);
       if (it && (it.type !== type || it.count >= max || isGear(type))) continue;
       const d = manhattan(fx, fy, x, y);
@@ -1319,21 +1482,63 @@ export class Game {
     return best;
   }
 
-  private tryEquip(c: Colonist): boolean {
-    const i = findBetterGear(this, c);
-    return i >= 0 && this.startEquip(c, i);
+  /**
+   * Destino para guardar um item: baú de estoque com espaço (de preferência, pois guarda
+   * muito mais) ou um tile livre da zona de estoque.
+   */
+  findStockDest(type: ItemType, fx: number, fy: number): number {
+    const tile = this.findStockTile(type, fx, fy);
+    const chest = this.findStoreChest(type, fx, fy);
+    if (chest < 0) return tile;
+    if (tile < 0) return chest;
+    const w = this.world;
+    const dt = manhattan(fx, fy, tile % w.width, Math.floor(tile / w.width));
+    const dc = manhattan(fx, fy, chest % w.width, Math.floor(chest / w.width));
+    return dc <= dt + 14 ? chest : tile;
   }
 
-  startEquip(c: Colonist, i: number): boolean {
+  /** Abastece a despensa pessoal: leva comida pronta, café e remédios para o baú do próprio quarto. */
+  private tryStash(c: Colonist): boolean {
+    c.stashAt = this.tick + 400;
+    const own = this.cache.own.get(c.id);
+    if (own === undefined || this.isUnreachable('dest', own)) return false;
+    const handy = (t: ItemType): boolean => {
+      const d = ITEMS[t];
+      return !!(d.energy || d.heal || d.cat === 'drink' || (d.food && d.mood));
+    };
+    let have = 0;
+    for (const s of this.chests.get(own) ?? []) if (handy(s.type)) have += s.count;
+    if (have >= 6) return false;
+    let best: { i: number; type: ItemType; count: number } | null = null;
+    let bestD = Infinity;
+    for (const [i, it] of this.shared()) {
+      if (!handy(it.type) || this.claims.has(`item:${i}`) || this.isUnreachable('haul', i) || !this.counts(it)) continue;
+      if (this.chestSpace(own, it.type) <= 0) continue;
+      const d = manhattan(c.x, c.y, it.x, it.y);
+      if (d < bestD) {
+        bestD = d;
+        best = { i, type: it.type, count: it.count };
+      }
+    }
+    if (!best) return false;
+    return this.startHaul(c, best.i, own, best.type, Math.min(6 - have, best.count, 4));
+  }
+
+  private tryEquip(c: Colonist): boolean {
+    const g = findBetterGear(this, c);
+    return !!g && this.startEquip(c, g.i, g.type);
+  }
+
+  startEquip(c: Colonist, i: number, type?: ItemType): boolean {
     const w = this.world;
-    const it = this.items.get(i);
+    const it = this.itemAt(i, type);
     if (!it || !slotOf(it.type)) return false;
     const path = findPath(w, c.x, c.y, it.x, it.y);
     if (!path) {
       this.markUnreachable('equip', i);
       return false;
     }
-    return this.begin(c, 'equip', { tx: it.x, ty: it.y, sx: it.x, sy: it.y }, path, 4, [`item:${i}`]);
+    return this.begin(c, 'equip', { tx: it.x, ty: it.y, sx: it.x, sy: it.y }, path, 4, [`item:${i}`], { itemType: it.type });
   }
 
   private tryWander(c: Colonist): boolean {
@@ -1395,14 +1600,17 @@ export class Game {
   private tryHaul(c: Colonist): boolean {
     const w = this.world;
     const scored: Array<[number, number]> = [];
+    const hasStores = this.cache.store.length > 0;
     for (const [i, it] of this.items) {
-      if (w.zone[i] === 1 || this.claims.has(`item:${i}`) || this.isUnreachable('haul', i)) continue;
+      if (this.claims.has(`item:${i}`) || this.isUnreachable('haul', i)) continue;
+      // Itens já no estoque só são recolhidos se couberem num baú (arrumação).
+      if (w.zone[i] === 1 && !(hasStores && this.findStoreChest(it.type, it.x, it.y, 14) >= 0)) continue;
       scored.push([manhattan(c.x, c.y, it.x, it.y), i]);
     }
     scored.sort((a, b) => a[0] - b[0]);
     for (const [, i] of scored.slice(0, 3)) {
       const it = this.items.get(i)!;
-      const dest = this.findStockTile(it.type, it.x, it.y);
+      const dest = w.zone[i] === 1 ? this.findStoreChest(it.type, it.x, it.y, 14) : this.findStockDest(it.type, it.x, it.y);
       if (dest < 0) {
         if (this.tick - this.lastStockHint > DAY_TICKS) {
           this.lastStockHint = this.tick;
@@ -1416,18 +1624,20 @@ export class Game {
   }
 
   /** Leva o item do tile `i` até o tile `dest`. */
-  startHaul(c: Colonist, i: number, dest: number): boolean {
+  startHaul(c: Colonist, i: number, dest: number, type?: ItemType, qty = 0): boolean {
     const w = this.world;
-    const it = this.items.get(i);
+    const it = this.itemAt(i, type);
     if (!it || this.claims.has(`item:${i}`)) return false;
     const path = findPath(w, c.x, c.y, it.x, it.y);
     if (!path) {
       this.markUnreachable('haul', i);
       return false;
     }
-    return this.begin(c, 'haul', { tx: it.x, ty: it.y, sx: it.x, sy: it.y }, path, TASK_WORK.haul, [`item:${i}`, `dest:${dest}`], {
+    return this.begin(c, 'haul', { tx: it.x, ty: it.y, sx: it.x, sy: it.y }, path, TASK_WORK.haul, this.isChest(dest) ? [`item:${i}`] : [`item:${i}`, `dest:${dest}`], {
       phase: 0,
       dest,
+      itemType: it.type,
+      aux: qty,
     });
   }
 
@@ -1454,7 +1664,7 @@ export class Game {
       if ((b.need[type] ?? 0) - (b.have[type] ?? 0) - (b.incoming[type] ?? 0) <= 0) continue;
       let best = -1;
       let bd = Infinity;
-      for (const [i, it] of this.items) {
+      for (const [i, it] of this.shared()) {
         if (it.type !== type || this.claims.has(`item:${i}`)) continue;
         const d = manhattan(c.x, c.y, it.x, it.y);
         if (d < bd) {
@@ -1469,7 +1679,7 @@ export class Game {
         }
         continue;
       }
-      const it = this.items.get(best)!;
+      const it = this.itemAt(best, type)!;
       const path = findPath(w, c.x, c.y, it.x, it.y);
       if (!path) {
         this.markUnreachable('supply', bpIdx);
@@ -1631,7 +1841,7 @@ export class Game {
       case 'equip':
         return this.doEquip(c, task, i);
       case 'eat': {
-        const it = this.items.get(i);
+        const it = this.itemAt(i, task.itemType);
         if (!it) return this.abortTask(c);
         const d = ITEMS[it.type];
         if (!(d.food || d.energy || d.heal || d.mood)) return this.abortTask(c);
@@ -1670,29 +1880,43 @@ export class Game {
   }
 
   private doEquip(c: Colonist, task: Task, i: number): void {
-    const it = this.items.get(i);
+    const it = this.itemAt(i, task.itemType);
     if (!it || !slotOf(it.type)) return this.abortTask(c);
-    this.items.delete(i);
-    const old = equipGear(c, it.type, it.dur ?? ITEMS[it.type].dur ?? 1);
-    if (old) this.placeItem(old.type, 1, task.sx, task.sy, old.dur);
+    const got = this.takeAt(i, it.type, 1);
+    const old = equipGear(c, it.type, got?.dur ?? it.dur ?? ITEMS[it.type].dur ?? 1);
+    if (old) {
+      // O equipamento antigo vai para o baú do próprio quarto, se houver; senão, para o chão.
+      const own = this.cache.own.get(c.id);
+      const left = own !== undefined ? this.chestAdd(own, old.type, 1, old.dur) : 1;
+      if (left > 0) this.placeItem(old.type, 1, task.sx, task.sy, old.dur);
+    }
     this.emit({ k: 'gain', x: c.x + 0.5, y: c.y - 0.3, text: `Equipou ${ITEMS[it.type].name}`, color: '#9cd0ff' });
     this.finishTask(c);
   }
 
   private pickUp(c: Colonist, task: Task, i: number): void {
-    const it = this.items.get(i);
+    const it = this.itemAt(i, task.itemType);
     const w = this.world;
-    const dest = this.items.get(task.dest);
+    const toChest = this.isChest(task.dest);
+    const dest = toChest ? undefined : this.items.get(task.dest);
     const max = it ? stackMax(it.type) : 1;
-    const space = dest ? (dest.type === it?.type && !isGear(dest.type) ? max - dest.count : 0) : max;
+    const space = toChest
+      ? it
+        ? this.chestSpace(task.dest, it.type)
+        : 0
+      : dest
+        ? dest.type === it?.type && !isGear(dest.type)
+          ? max - dest.count
+          : 0
+        : max;
     if (!it || space <= 0 || !w.isWalkable(task.dest % w.width, Math.floor(task.dest / w.width))) {
       this.abortTask(c);
       return;
     }
-    const n = Math.min(it.count, space);
-    it.count -= n;
-    if (it.count <= 0) this.items.delete(i);
-    c.carrying = { type: it.type, count: n, ...(it.dur !== undefined ? { dur: it.dur } : {}) };
+    const cap = task.aux > 0 ? task.aux : Infinity;
+    const got = this.takeAt(i, it.type, Math.min(it.count, space, cap, max));
+    if (!got) return this.abortTask(c);
+    c.carrying = { type: it.type, count: got.count, ...(got.dur !== undefined ? { dur: got.dur } : {}) };
     const dx = task.dest % w.width;
     const dy = Math.floor(task.dest / w.width);
     const path = findPath(w, c.x, c.y, dx, dy);
@@ -1710,7 +1934,10 @@ export class Game {
 
   private drop(c: Colonist, task: Task): void {
     if (c.carrying) {
-      this.placeItem(c.carrying.type, c.carrying.count, task.sx, task.sy, c.carrying.dur);
+      const here = this.world.index(task.sx, task.sy);
+      let left = c.carrying.count;
+      if (this.isChest(here)) left = this.chestAdd(here, c.carrying.type, left, c.carrying.dur);
+      if (left > 0) this.placeItem(c.carrying.type, left, task.sx, task.sy, c.carrying.dur);
       c.carrying = null;
     }
     this.addXp(c, 'carry', 6);
@@ -1718,10 +1945,10 @@ export class Game {
   }
 
   private pickUpSupply(c: Colonist, task: Task, i: number): void {
-    const it = this.items.get(i);
+    const it = this.itemAt(i, task.itemType);
     const bp = this.blueprints.get(task.dest);
     const type = task.itemType;
-    if (!it || !bp || !type || it.type !== type) return this.abortTask(c);
+    if (!it || !bp || !type || it.type !== type || this.roomOwner[i] >= 0) return this.abortTask(c);
     const deficit = (bp.need[type] ?? 0) - (bp.have[type] ?? 0) - (bp.incoming[type] ?? 0);
     const n = Math.min(it.count, deficit);
     if (n <= 0) return this.abortTask(c);
@@ -1730,8 +1957,7 @@ export class Game {
       this.markUnreachable('supply', task.dest);
       return this.abortTask(c);
     }
-    it.count -= n;
-    if (it.count <= 0) this.items.delete(i);
+    this.takeAt(i, type, n);
     c.carrying = { type, count: n };
     bp.incoming[type] = (bp.incoming[type] ?? 0) + n;
     const w = this.world;
@@ -1829,7 +2055,7 @@ export class Game {
         completeCraft(this, c, task);
         break;
       case 'eat':
-        this.finishConsume(c, i);
+        this.finishConsume(c, i, task.itemType);
         break;
       case 'chat': {
         const p = this.colonists.find((k) => k.id === task.aux);
@@ -1849,8 +2075,8 @@ export class Game {
     this.refreshCache();
   }
 
-  private finishConsume(c: Colonist, i: number): void {
-    const it = this.items.get(i);
+  private finishConsume(c: Colonist, i: number, type: ItemType | null): void {
+    const it = this.itemAt(i, type);
     if (!it) return;
     const d = ITEMS[it.type];
     c.hunger = Math.min(100, c.hunger + (d.food ?? 0));
@@ -1860,8 +2086,7 @@ export class Game {
     if (d.cat === 'food' && this.cache.table.some((t) => manhattan(c.x, c.y, t % this.world.width, Math.floor(t / this.world.width)) <= 4)) {
       c.buffs.push({ label: 'Comeu à mesa', mood: 4, until: this.tick + DAY_TICKS / 2 });
     }
-    it.count--;
-    if (it.count <= 0) this.items.delete(i);
+    this.takeAt(i, it.type, 1);
   }
 
   // ---------------------------------------------------------------- mina e subsolo
@@ -1946,7 +2171,7 @@ export class Game {
   snapshot(): Snapshot {
     const w = this.world;
     return {
-      v: 4,
+      v: 5,
       seed: this.seed,
       tick: this.tick,
       speed: this.speed,
@@ -1972,6 +2197,8 @@ export class Game {
       bills: [...this.bills].map(([i, list]) => [i, list.map((b) => ({ ...b }))]),
       structHp: [...this.structHp],
       beds: [...this.bedOwner],
+      chests: [...this.chests].map(([i, list]) => [i, list.map((it) => ({ ...it }))]),
+      chestPreset: [...this.chestPreset],
       mineBuilt: this.mineBuilt,
       workDone: [...this.workDone],
       colonists: this.colonists.map((c) => this.cloneColonist(c, true)),
@@ -2024,6 +2251,8 @@ export class Game {
     this.bills = new Map(s.bills.map(([i, list]) => [i, list.map((b) => ({ ...b }))]));
     this.structHp = new Map(s.structHp);
     this.bedOwner = new Map(s.beds);
+    this.chests = new Map(s.chests.map(([i, list]) => [i, list.map((it) => ({ ...it }))]));
+    this.chestPreset = new Map(s.chestPreset);
     this.mineBuilt = s.mineBuilt;
     if (this.mineBuilt) {
       const entrance = w.structure.indexOf(MINE_ENTRANCE);

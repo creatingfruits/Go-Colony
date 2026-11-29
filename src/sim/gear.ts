@@ -103,23 +103,25 @@ export function equipGear(c: Colonist, type: ItemType, dur: number): Gear | unde
   return old;
 }
 
-/** Procura no mapa um equipamento melhor do que o que o colono usa. Retorna o índice do item ou -1. */
-export function findBetterGear(g: Game, c: Colonist): number {
-  let best = -1;
+/** Procura um equipamento melhor (no chão ou em baús acessíveis). Devolve o tile e o tipo, ou null. */
+export function findBetterGear(g: Game, c: Colonist): { i: number; type: ItemType } | null {
+  let best: { i: number; type: ItemType } | null = null;
   let bestGain = 0;
-  for (const [i, it] of g.items) {
+  const own = g.cache.own.get(c.id);
+  for (const [i, it] of g.stacks()) {
     if (!isGear(it.type) || g.claims.has(`item:${i}`) || g.isUnreachable('equip', i)) continue;
+    // Baús de outros quartos são particulares; os de estoque guardam o que sobra e podem ser usados.
+    if (g.inForeignRoom(c, i)) continue;
     const slot = slotOf(it.type);
     if (!slot) continue;
-    // Armas e escudos só são equipados por quem pode usá-los; tudo mais é livre.
     const cur = c.equip[slot];
     const gain = gearScore(it.type) - (cur ? gearScore(cur.type) : -1);
     if (gain <= 0) continue;
     const d = manhattan(c.x, c.y, it.x, it.y);
-    const score = gain - d * 0.5;
+    const score = gain - d * 0.5 + (i === own ? 3 : 0);
     if (score > bestGain) {
       bestGain = score;
-      best = i;
+      best = { i, type: it.type };
     }
   }
   return best;

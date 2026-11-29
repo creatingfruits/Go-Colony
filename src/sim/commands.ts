@@ -114,7 +114,7 @@ function start(g: Game, c: Colonist, cmd: Command): Start {
     case 'haul': {
       const it = g.items.get(cmd.idx);
       if (!it) return 'done';
-      const dest = cmd.dest ?? g.findStockTile(it.type, it.x, it.y);
+      const dest = cmd.dest ?? g.findStockDest(it.type, it.x, it.y);
       if (dest < 0) return 'fail';
       return g.startHaul(c, cmd.idx, dest) ? 'started' : 'fail';
     }

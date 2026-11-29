@@ -1290,3 +1290,155 @@ describe('missão', () => {
     expect(g.countItem('ingot')).toBe(0);
   });
 });
+
+describe('baús e estoque', () => {
+  const CH = (): number => S('chest');
+  const grass = (g: Game, x: number, y: number): number => {
+    const i = g.world.index(x, y);
+    g.world.tiles[i] = Tile.Grass;
+    g.world.trees[i] = 0;
+    g.world.ore[i] = 0;
+    return i;
+  };
+  const chestAt = (g: Game, x: number, y: number): number => {
+    const i = grass(g, x, y);
+    g.world.structure[i] = CH();
+    g.refreshCache();
+    return i;
+  };
+  const room = (g: Game, bx: number, by: number) => {
+    const w = g.world;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const i = grass(g, bx + dx, by + dy);
+        w.structure[i] = Math.max(Math.abs(dx), Math.abs(dy)) === 2 ? S('wall_stone') : 0;
+      }
+    }
+    w.structure[w.index(bx, by + 2)] = S('door_wood');
+  };
+
+  it('o baú guarda várias pilhas de tipos diferentes, respeita a capacidade e é andável', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const i = chestAt(g, cx + 4, cy + 4);
+    expect(g.world.isWalkable(cx + 4, cy + 4)).toBe(true);
+    expect(g.chestAdd(i, 'wood', 45)).toBe(0);
+    expect(g.chestAdd(i, 'stone', 10)).toBe(0);
+    expect(g.chests.get(i)!.length).toBeGreaterThanOrEqual(3); // 45 madeiras ocupam mais de uma pilha
+    // Enche o baú: o excesso volta.
+    const left = g.chestAdd(i, 'wood', 10_000);
+    expect(left).toBeGreaterThan(0);
+    expect(g.chests.get(i)!.length).toBeLessThanOrEqual(12);
+    expect(g.countItem('stone')).toBeGreaterThanOrEqual(10);
+  });
+
+  it('itens soltos perto de uma zona de estoque vão para o baú de estoque', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) grass(g, cx + 6 + dx, cy + 6 + dy);
+    g.paintZone('stock', 0, { x0: cx + 6, y0: cy + 6, x1: cx + 8, y1: cy + 8 });
+    const chest = chestAt(g, cx + 9, cy + 7);
+    expect(g.cache.store).toContain(chest);
+    for (const k of g.colonists) {
+      k.equipCheck = Infinity;
+      for (const wt of Object.keys(k.work)) k.work[wt as keyof typeof k.work] = wt === 'haul' ? 1 : 0;
+    }
+    for (let k = 0; k < 4; k++) g.placeItem('wood', 5, cx + 1, cy + 1 + k);
+    run(g, 1500);
+    const stored = (g.chests.get(chest) ?? []).reduce((n, s) => n + s.count, 0);
+    expect(stored).toBeGreaterThanOrEqual(20);
+    expect([...g.items.values()].filter((it) => it.type === 'wood').length).toBe(0);
+    void w;
+  });
+
+  it('o filtro do baú recusa o que não é da categoria', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const i = chestAt(g, cx + 5, cy + 5);
+    g.chestPreset.set(i, 1); // só comida
+    expect(g.chestAdd(i, 'wood', 5)).toBe(5);
+    expect(g.chestSpace(i, 'wood')).toBe(0);
+    expect(g.chestAdd(i, 'fish', 5)).toBe(0);
+  });
+
+  it('baú no quarto do colono é pessoal: ele come de lá e os outros não mexem', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    const bx = cx - 5;
+    const by = cy + 5;
+    room(g, bx, by);
+    const bed = g.world.index(bx - 1, by - 1);
+    w.structure[bed] = S('bed_wood');
+    const [a, b] = g.colonists;
+    g.assignBed(bed, a.id);
+    const chest = chestAt(g, bx + 1, by - 1);
+    expect(g.roomOwner[chest]).toBe(a.id);
+    expect(g.cache.own.get(a.id)).toBe(chest);
+    expect(g.cache.store).not.toContain(chest);
+    g.chestAdd(chest, 'bread', 3);
+    // O inventário compartilhado não conta o que é pessoal.
+    expect(g.countItem('bread')).toBe(0);
+    expect(g.findConsumableStack(b, 'hunger')?.i).not.toBe(chest);
+    a.hunger = 5;
+    expect(g.findConsumableStack(a, 'hunger')?.i).toBe(chest);
+  });
+
+  it('o colono abastece a própria despensa com comida pronta do estoque', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    const bx = cx - 5;
+    const by = cy + 5;
+    room(g, bx, by);
+    const bed = w.index(bx - 1, by - 1);
+    w.structure[bed] = S('bed_wood');
+    const a = g.colonists[0];
+    g.assignBed(bed, a.id);
+    const chest = chestAt(g, bx + 1, by - 1);
+    for (const k of g.colonists) {
+      k.equipCheck = Infinity;
+      k.hunger = 100;
+    }
+    g.placeItem('bread', 8, cx + 2, cy + 2);
+    a.stashAt = 0;
+    run(g, 900);
+    const have = (g.chests.get(chest) ?? []).filter((s) => s.type === 'bread').reduce((n, s) => n + s.count, 0);
+    expect(have).toBeGreaterThan(0);
+  });
+
+  it('demolir o baú espalha o conteúdo no chão', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const i = chestAt(g, cx + 6, cy - 6);
+    g.chestAdd(i, 'stone', 7);
+    expect(g.demolish(i)).toBe(true);
+    expect(g.chests.has(i)).toBe(false);
+    const stone = [...g.items.values()].filter((it) => it.type === 'stone').reduce((n, it) => n + it.count, 0);
+    expect(stone).toBeGreaterThanOrEqual(7);
+  });
+
+  it('craft e obras consomem material guardado em baús de estoque', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const i = chestAt(g, cx + 6, cy - 6);
+    g.chestAdd(i, 'plank', 12);
+    const before = g.countItem('plank');
+    expect(before).toBeGreaterThanOrEqual(12);
+    expect(g.consume('plank', 5)).toBe(true);
+    expect(g.countItem('plank')).toBe(before - 5);
+  });
+
+  it('salvar e carregar mantém o conteúdo e o filtro dos baús', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    const i = chestAt(g, cx + 6, cy - 6);
+    g.chestAdd(i, 'fish', 9);
+    g.chestPreset.set(i, 1);
+    const snap = g.snapshot();
+    const h = new Game(920, snap);
+    expect(h.chests.get(i)!.map((s) => [s.type, s.count])).toEqual([['fish', 9]]);
+    expect(h.chestPreset.get(i)).toBe(1);
+  });
+});

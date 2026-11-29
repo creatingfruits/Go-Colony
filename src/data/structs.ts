@@ -59,7 +59,7 @@ add(b({ id: 21, key: 'bed_wood', name: 'Cama de madeira', cat: 'furniture', cost
 add(b({ id: 22, key: 'bed_comfy', name: 'Cama confortável', cat: 'furniture', cost: { plank: 3, cloth: 3 }, work: 45, blocks: false, comfort: 1.4, beauty: 1, c1: '#4a6fb0', c2: '#a8743c' }));
 add(b({ id: 23, key: 'table', name: 'Mesa', cat: 'furniture', cost: { plank: 4 }, work: 25, hp: 30, beauty: 1, c1: '#a8743c', c2: '#7a5128' }));
 add(b({ id: 24, key: 'chair', name: 'Cadeira', cat: 'furniture', cost: { plank: 2 }, work: 15, blocks: false, beauty: 1, c1: '#a8743c', c2: '#7a5128' }));
-add(b({ id: 25, key: 'chest', name: 'Baú', cat: 'furniture', cost: { plank: 5 }, work: 30, hp: 40, beauty: 1, c1: '#8a5a2c', c2: '#d8b84a' }));
+add(b({ id: 25, key: 'chest', name: 'Baú', cat: 'furniture', cost: { plank: 5 }, work: 30, hp: 40, blocks: false, beauty: 1, c1: '#8a5a2c', c2: '#d8b84a' }));
 add(b({ id: 26, key: 'torch', name: 'Tocha', cat: 'deco', cost: { wood: 1, coal: 1 }, work: 8, blocks: false, light: 5, c1: '#a8743c', c2: '#ff9a2e' }));
 add(b({ id: 27, key: 'statue', name: 'Estátua', cat: 'deco', cost: { stone: 8 }, work: 60, hp: 100, beauty: 5, c1: '#aab0b8', c2: '#6b7480' }));
 add(b({ id: 28, key: 'flowerpot', name: 'Vaso de flores', cat: 'deco', cost: { wood: 1, herb: 1 }, work: 10, blocks: false, beauty: 2, c1: '#b8553a', c2: '#e56b9a' }));
