@@ -1948,3 +1948,134 @@ describe('militares e defesas', () => {
     expect(STRUCTS[S('gate_iron')].hp).toBeGreaterThan(STRUCTS[S('gate_wood')].hp);
   });
 });
+
+describe('atrair novos colonos', () => {
+  const board = (g: Game): void => {
+    const { cx, cy } = center(g);
+    const i = g.world.index(cx + 3, cy + 3);
+    g.world.tiles[i] = Tile.Grass;
+    g.world.trees[i] = 0;
+    g.world.structure[i] = S('recruit_board');
+    g.refreshCache();
+  };
+
+  it('a atratividade sobe com camas livres e com o quadro de recrutamento', () => {
+    const g = new Game(920);
+    const base = g.attraction();
+    const { cx, cy } = center(g);
+    for (let k = 0; k < 7; k++) {
+      const i = g.world.index(cx - 4 + k, cy - 6);
+      g.world.tiles[i] = Tile.Grass;
+      g.world.trees[i] = 0;
+      g.world.structure[i] = S('bed_wood');
+    }
+    g.refreshCache();
+    const withBeds = g.attraction();
+    expect(withBeds).toBeGreaterThan(base);
+    board(g);
+    expect(g.attraction()).toBeGreaterThan(withBeds);
+    g.raid = { phase: 'active', side: 0, size: 3, at: 0 };
+    expect(g.attraction()).toBeLessThan(withBeds + 20);
+  });
+
+  it('aceitar um viajante o faz chegar pela borda e andar até a colônia; recusar o descarta', () => {
+    const g = new Game(920);
+    const n = g.colonists.length;
+    const o = g.makeOffer('wanderer', 'miner');
+    const p = g.makeOffer('refugee', 'cook');
+    expect(g.offers).toHaveLength(2);
+    expect(g.acceptOffer(o.id)).toBe(true);
+    expect(g.colonists).toHaveLength(n + 1);
+    const c = g.colonists[n];
+    expect(c.role).toBe('miner');
+    expect(c.name).toBe(o.name);
+    expect(c.buffs.some((b) => b.label === 'Acolhido')).toBe(true);
+    expect(g.offers).toHaveLength(1);
+    g.declineOffer(p.id);
+    expect(g.offers).toHaveLength(0);
+  });
+
+  it('refugiados chegam com fome', () => {
+    const g = new Game(920);
+    const o = g.makeOffer('refugee', 'farmer');
+    g.acceptOffer(o.id);
+    expect(g.colonists[g.colonists.length - 1].hunger).toBeLessThanOrEqual(25);
+  });
+
+  it('ofertas sem resposta vencem', () => {
+    const g = new Game(920);
+    g.makeOffer('wanderer');
+    g.tick = 2400 * 3 - (g.tick % 20);
+    g.tick -= g.tick % 20;
+    (g as unknown as { updateVisitors(): void }).updateVisitors();
+    expect(g.offers).toHaveLength(0);
+  });
+
+  it('não passa do limite de colonos', () => {
+    const g = new Game(920);
+    while (g.colonists.length < 12) g.spawnColonist();
+    const o = g.makeOffer('wanderer');
+    expect(g.acceptOffer(o.id)).toBe(false);
+  });
+
+  it('campanha de recrutamento exige o quadro e os custos, tem espera e gera uma oferta da função', () => {
+    const g = new Game(920);
+    expect(g.canRecruit()).toMatch(/Quadro/);
+    board(g);
+    g.items.clear();
+    expect(g.canRecruit()).toMatch(/tábuas/);
+    const { cx, cy } = center(g);
+    g.placeItem('plank', 5, cx, cy);
+    expect(g.canRecruit()).toMatch(/comida/);
+    g.placeItem('bread', 10, cx + 1, cy);
+    expect(g.canRecruit()).toBeNull();
+    expect(g.recruit('smith')).toBeNull();
+    expect(g.countItem('plank')).toBe(2);
+    expect(g.foodCount()).toBe(2);
+    expect(g.canRecruit()).toMatch(/Aguarde/);
+    expect(g.offers).toHaveLength(0);
+    g.tick += 2400 / 4 + 20;
+    g.tick -= g.tick % 20;
+    (g as unknown as { updateVisitors(): void }).updateVisitors();
+    expect(g.offers).toHaveLength(1);
+    expect(g.offers[0].role).toBe('smith');
+    expect(g.offers[0].kind).toBe('recruit');
+    expect(g.lastAlert.kind).toBe('visitor');
+  });
+
+  it('visitantes aparecem sozinhos quando a colônia é atraente e as ofertas são salvas', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    for (let k = 0; k < 6; k++) {
+      const i = g.world.index(cx - 4 + k, cy - 7);
+      g.world.tiles[i] = Tile.Grass;
+      g.world.trees[i] = 0;
+      g.world.structure[i] = S('bed_wood');
+    }
+    board(g);
+    let seen = 0;
+    for (let day = 1; day <= 12; day++) {
+      g.tick = day * 2400 + 1200;
+      g.tick -= g.tick % 20;
+      const before = g.colonists.length + g.offers.length;
+      (g as unknown as { updateVisitors(): void }).updateVisitors();
+      if (g.colonists.length + g.offers.length > before) seen++;
+      while (g.colonists.length > 5) g.colonists.pop();
+    }
+    expect(seen).toBeGreaterThan(2);
+    g.makeOffer('refugee', 'hauler');
+    const h = new Game(920, g.snapshot());
+    expect(h.offers.map((o) => o.role)).toContain('hauler');
+  });
+
+  it('o evento de refugiados cria ofertas', () => {
+    const g = new Game(920);
+    let found = false;
+    for (let k = 0; k < 30 && !found; k++) {
+      g.nextEvent = 0;
+      (g as unknown as { randomEvent(): void }).randomEvent();
+      found = g.offers.some((o) => o.kind === 'refugee');
+    }
+    expect(found).toBe(true);
+  });
+});

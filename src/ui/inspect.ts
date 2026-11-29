@@ -20,7 +20,7 @@ import { CHOP_WORK, MINE_WORK, skillLevel, taskLabel, type Colonist, type Game }
 import { carryBonus } from '../sim/gear';
 import { efficiency } from '../sim/needs';
 import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
-import { BALLISTA_ID, GATES, POST_ID, SPIKES_ID, TOWER_ID } from '../data/structs';
+import { BALLISTA_ID, BOARD_ID, GATES, POST_ID, SPIKES_ID, TOWER_ID } from '../data/structs';
 import { Tile } from '../sim/world';
 
 export interface CardAction {
@@ -212,6 +212,11 @@ function tileCard(game: Game, idx: number): Card {
       else lines.push(['Efeito', 'Ponto de ronda e posto de guarda']);
       actions.push({ label: '🛡️ Guarnecer com…', act: 'assignPost' });
       if (guard) actions.push({ label: '🔓 Liberar posto', act: 'freePost' });
+    }
+    if (struct === BOARD_ID) {
+      lines.push(['Efeito', 'Atratividade +20 e campanhas de recrutamento']);
+      lines.push(['Campanha', game.canRecruit() ?? 'disponível']);
+      actions.push({ label: '📣 Recrutar…', act: 'recruit' });
     }
     if (struct === BALLISTA_ID) {
       lines.push(['Disparo', 'Automático, alcance 10, gasta flechas do estoque']);

@@ -248,6 +248,23 @@ const DRAW: Record<string, Draw> = {
       lin(ctx, x, 14, x, 15, c2, 0.4);
     }
   },
+  recruit_board: (ctx, c1, c2) => {
+    ell(ctx, 8, 15.4, 5.6, 1, 'rgba(0,0,0,0.25)', 0, false);
+    for (const x of [3, 13]) lin(ctx, x, 15, x, 2, '#5a3a1c', 1.3);
+    rbox(ctx, 1.4, 0.8, 13.2, 11.4, 1, c1, 0.85);
+    rbox(ctx, 2.4, 1.8, 11.2, 9.4, 0.6, shade(c1, 1.18), 0.5, false);
+    // bilhetes presos
+    for (const [x, y, w, h, a, col] of [[3.2, 2.6, 3.8, 3.2, -0.08, c2], [7.6, 2.2, 4.4, 3, 0.07, '#f4efe0'], [4.2, 6.6, 3.2, 3.6, 0.06, '#f0d070'], [8.4, 6.2, 4, 4.2, -0.05, c2]] as const) {
+      ctx.save();
+      ctx.translate(x + w / 2, y + h / 2);
+      ctx.rotate(a);
+      rbox(ctx, -w / 2, -h / 2, w, h, 0.3, col, 0.4, false);
+      lin(ctx, -w / 2 + 0.6, -h / 4, w / 2 - 0.6, -h / 4, 'rgba(0,0,0,0.35)', 0.3);
+      lin(ctx, -w / 2 + 0.6, 0.2, w / 2 - 1, 0.2, 'rgba(0,0,0,0.3)', 0.3);
+      ctx.restore();
+      dot(ctx, x + w / 2, y + 0.4, 0.5, '#c04a4a');
+    }
+  },
   palisade: (ctx, c1, c2) => {
     ell(ctx, 8, 15.4, 7.4, 1, 'rgba(0,0,0,0.25)', 0, false);
     for (const [x, top] of [[2.2, 0.4], [5.4, -1.4], [8.6, -0.2], [11.8, -1.6], [14, 0.8]] as const) {

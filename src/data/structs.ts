@@ -84,6 +84,8 @@ add(b({ id: 75, key: 'guard_post', name: 'Posto avançado', cat: 'defense', cost
 add(b({ id: 76, key: 'spikes', name: 'Espinhos', cat: 'defense', cost: { wood: 3, stone: 1 }, work: 12, blocks: false, hp: 70, c1: '#7a5128', c2: '#c8ccd2' }));
 add(b({ id: 77, key: 'ballista', name: 'Balista', cat: 'defense', cost: { plank: 8, ingot: 3, cord: 4 }, work: 90, hp: 150, c1: '#a8743c', c2: '#aab4bf' }));
 
+add(b({ id: 78, key: 'recruit_board', name: 'Quadro de recrutamento', cat: 'furniture', cost: { plank: 6, cloth: 2 }, work: 40, hp: 40, blocks: false, beauty: 1, c1: '#8a5a2c', c2: '#e8d8a8' }));
+
 // Mina: a entrada leva ao subsolo; a escada é criada junto com o mapa.
 add(b({ id: 60, key: 'mine_entrance', name: 'Entrada da mina', cat: 'mine', cost: { wood: 20, stone: 20 }, work: 140, blocks: false, hp: 300, light: 4, c1: '#5b5f66', c2: '#a8743c' }));
 add(b({ id: 61, key: 'stairs', name: 'Escada para a superfície', cat: 'mine', cost: {}, work: 1, blocks: false, hp: 9999, light: 4, hidden: true, c1: '#8a8f98', c2: '#5b5f66' }));
@@ -130,6 +132,7 @@ for (const id of [7, 8, 72, 73]) {
   BREAKABLE[id] = 1;
 }
 export const TOWER_ID = 74;
+export const BOARD_ID = 78;
 export const POST_ID = 75;
 export const SPIKES_ID = 76;
 export const BALLISTA_ID = 77;

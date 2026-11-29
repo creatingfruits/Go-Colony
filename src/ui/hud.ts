@@ -46,6 +46,7 @@ import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { describe, inspectAt, type Card } from './inspect';
 import { floorIcon, heldIcon, itemIcon, structIcon } from './icons';
 import { beep, isMuted, setMuted } from './sound';
+import { Game as GameClass } from '../sim/game';
 import { sameTool, toolLabel, ui, type Tool } from './state';
 
 interface MenuItem {
@@ -89,6 +90,7 @@ const BUILD_ICON: Record<string, string> = {
   crystal_statue: '💎',
   lantern: '🏮',
   mine_entrance: '⛏️',
+  recruit_board: '📣',
   palisade: '🪵',
   battlement: '🏰',
   gate_wood: '🚪',
@@ -136,6 +138,7 @@ const STANCE_HELP: Record<Stance, string> = {
   charge: 'Perseguir: em alerta, atacam qualquer invasor do mapa.',
 };
 
+const MAX_COLONISTS_UI = 12;
 const $ = (id: string) => document.getElementById(id)!;
 const bar = (v: number, color: string) =>
   `<div class="bar"><div style="width:${Math.max(0, Math.min(100, v))}%;background:${color}"></div></div>`;
@@ -202,6 +205,9 @@ export class Hud {
           this.camera.centerOn(s === 0 ? 4 : s === 1 ? SURFACE_W - 5 : CENTER_X, s === 2 ? 4 : s === 3 ? SURFACE_H - 5 : CENTER_Y, v.w, v.h);
         }
       } else if (act === 'draft') g.setDrafted(true);
+    });
+    $('res').addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('[data-open="visitors"]')) this.openVisitors();
     });
     $('crew').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-crew]');
@@ -502,6 +508,9 @@ export class Hud {
         break;
       case 'send':
         this.openChooseColonist(idx);
+        break;
+      case 'recruit':
+        this.openRecruit();
         break;
       case 'assignPost':
         this.openAssignPost(idx);
@@ -852,13 +861,15 @@ export class Hud {
       body =
         row('Status', STATUS_NAMES[Math.min(g.mission.level, STATUS_NAMES.length - 1)]) +
         row('População', `${pop}/${cap}`) +
+        row('Atratividade', `${g.attraction()}/100`) +
+        `<p class="hint">${g.attractionFactors().filter(([, v]) => v !== 0).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(' · ') || 'Nada atrai viajantes ainda.'}</p>` +
         row('Riqueza', String(g.wealth())) +
         row('Camas', String(g.bedCount())) +
         row('Mortes de colonos', String(g.stats.deaths)) +
         row('Inimigos mortos', String(g.stats.kills)) +
         row('Níveis alcançados', String(g.mission.level)) +
         row('Tempo gasto', `${dayNumber(g.tick)} dia(s)`) +
-        `<p class="hint">Novos colonos chegam quando há camas livres.</p>`;
+        `<p class="hint">Novos colonos chegam conforme a atratividade (camas livres, humor, comida, beleza, defesas, Quadro de recrutamento). Viajantes sem cama livre pedem sua aprovação (👤).</p>`;
     } else if (this.tab === 'stock') {
       const counts = g.countAll();
       const groups = CAT_ORDER.map((cat) => {
@@ -976,6 +987,52 @@ export class Hud {
         draft: () => g.setDrafted(!g.squad.drafted),
         stance: (d) => g.setStance(d.s as Stance),
         free: (d) => g.assignPost(Number(d.id), -1),
+      },
+    );
+  }
+
+  /** Viajantes que pedem para entrar na colônia. */
+  openVisitors(): void {
+    const g = this.game;
+    this.openModal(
+      () => {
+        const rows = g.offers
+          .map((o) => {
+            const left = Math.max(0, Math.ceil((o.until - g.tick) / 10 / Math.max(1, g.speed)));
+            const why = { wanderer: 'Viajante', refugee: 'Refugiado (chega com fome)', recruit: 'Respondeu ao anúncio' }[o.kind];
+            return `<div class="unit"><div class="uh"><b>${ROLE_ICON[o.role]} ${o.name}</b><span>${ROLE_NAME[o.role]}</span></div>
+              <small>${why} · decide em ${left}s</small>
+              <div class="chips"><button class="chip on" data-act="yes" data-id="${o.id}">Aceitar</button><button class="chip" data-act="no" data-id="${o.id}">Recusar</button></div></div>`;
+          })
+          .join('');
+        return `<h2>Viajantes</h2>${rows ? `<div class="units">${rows}</div>` : '<p class="hint">Ninguém pedindo abrigo agora.</p>'}
+          <p class="hint">Atratividade da colônia: <b>${g.attraction()}/100</b>. Sem cama livre, o recém-chegado dorme no chão (humor pior). Camas, comida, beleza, defesas e um Quadro de recrutamento atraem mais gente. Limite de ${MAX_COLONISTS_UI} colonos.</p>`;
+      },
+      {
+        yes: (d) => this.toast(g.acceptOffer(Number(d.id)) ? 'Bem-vindo(a) à colônia!' : 'Não foi possível aceitar'),
+        no: (d) => g.declineOffer(Number(d.id)),
+      },
+    );
+  }
+
+  /** Campanha do Quadro de recrutamento: escolhe a função do viajante que será atraído. */
+  openRecruit(): void {
+    const g = this.game;
+    this.openModal(
+      () => {
+        const why = g.canRecruit();
+        const c = GameClass.RECRUIT_COST;
+        return `<h2>📣 Recrutar</h2>
+          <p class="hint">Custo da campanha: <b>${c.plank} tábuas + ${c.food} de comida</b>. Em algumas horas um viajante da função escolhida aparece pedindo para entrar. Uma campanha por dia.</p>
+          <p class="hint ${why ? 'lack' : ''}">${why ?? `Pronto! Escolha a função (camas livres: ${Math.max(0, g.bedCount() - g.colonists.length)}).`}</p>
+          <div class="grid3">${ROLES.map((r) => `<button class="big" data-act="role" data-role="${r}" ${why ? 'disabled' : ''}>${ROLE_ICON[r]} ${ROLE_NAME[r]}</button>`).join('')}</div>
+          ${g.recruitQueue.length ? `<p class="hint">Em andamento: ${g.recruitQueue.map((q) => ROLE_NAME[q.role]).join(', ')}</p>` : ''}`;
+      },
+      {
+        role: (d) => {
+          const err = g.recruit(d.role as Role);
+          this.toast(err ?? 'Campanha iniciada!');
+        },
       },
     );
   }
@@ -1133,7 +1190,8 @@ export class Hud {
       chip(itemIcon('plank'), counts.plank ?? 0, '', 'Tábuas') +
       chip(itemIcon('bread'), food, lowFood ? 'low' : '', lowFood ? 'Pouca comida!' : 'Comida') +
       chip(itemIcon('ingot'), counts.ingot ?? 0, 'goal', `Missão: ${g.mission.target} lingotes`) +
-      `<span class="rc">👥 ${g.colonists.length}</span>`;
+      `<span class="rc">👥 ${g.colonists.length}</span>` +
+      (g.offers.length > 0 ? `<button class="rc visitor" data-open="visitors">👤 ${g.offers.length} viajante(s)</button>` : '');
     if (html !== this.resHtml) {
       this.resHtml = html;
       $('res').innerHTML = html;

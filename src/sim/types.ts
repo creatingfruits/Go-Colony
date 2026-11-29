@@ -187,6 +187,15 @@ export interface AlertMsg {
   text: string;
 }
 
+/** Viajante que pede para entrar na colônia. */
+export interface Offer {
+  id: number;
+  name: string;
+  role: Role;
+  until: number;
+  kind: 'wanderer' | 'refugee' | 'recruit';
+}
+
 export type Weather = 'clear' | 'rain' | 'snow';
 
 export type AnimalKind = 'rabbit' | 'deer' | 'boar';
@@ -297,6 +306,9 @@ export interface Snapshot {
   weather: Weather;
   raid: RaidAlert | null;
   autoDrafted: boolean;
+  offers: Offer[];
+  recruitQueue: Array<{ at: number; role: Role }>;
+  recruitCd: number;
   chestPreset: Array<[number, number]>;
   mineBuilt: boolean;
   workDone: Array<[number, number]>;
@@ -307,7 +319,6 @@ export interface Snapshot {
   squad: Squad;
   mission: { level: number; target: number };
   nextRaid: number;
-  nextArrival: number;
   nextId: number;
   nextBill: number;
   gameOver: boolean;

@@ -7,6 +7,7 @@ import {
   ITEM_ORDER,
   RECIPE_BY_ID,
   ROLES,
+  ROLE_NAME,
   ROLE_SKILL,
   SKILLS,
   SKILL_NAME,
@@ -48,10 +49,11 @@ import { efficiency, moodFactors, walkSpeed } from './needs';
 import { findPath } from './pathfinding';
 import { BALLISTA_ID, POST_ID, TOWER_ID } from '../data/structs';
 import { designateHunt, populateWildlife, respawnWildlife, spawnHerd, updateAnimal } from './wildlife';
-import { GATES, SCARECROW_ID } from '../data/structs';
+import { BOARD_ID, GATES, SCARECROW_ID } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS, CHEST_STOCK_RADIUS, presetAccepts } from './storage';
 import { Random } from './rng';
 import type {
+  Offer,
   AlertMsg,
   Animal,
   RaidAlert,
@@ -171,7 +173,9 @@ export class Game {
   raid: RaidAlert | null = null;
   autoDrafted = false;
   lastAlert: AlertMsg = { tick: -9999, kind: 'info', text: '' };
-  nextArrival = DAY_TICKS * 2;
+  offers: Offer[] = [];
+  recruitQueue: Array<{ at: number; role: Role }> = [];
+  recruitCd = 0;
   nextId = 0;
   nextBill = 1;
   gameOver = false;
@@ -200,6 +204,7 @@ export class Game {
     table: [] as number[],
     chest: [] as number[],
     scare: [] as number[],
+    board: [] as number[],
     /** Torres, postos, portões e balistas (pontos de patrulha e defesa). */
     defense: [] as number[],
     /** Baús que fazem parte de um estoque (fora de quartos). */
@@ -238,14 +243,15 @@ export class Game {
     for (let i = 0; i < count; i++) this.spawnColonist();
   }
 
-  spawnColonist(role?: Role): Colonist | null {
-    const cx = CENTER_X;
-    const cy = CENTER_Y;
+  spawnColonist(role?: Role, opts: { x?: number; y?: number; name?: string } = {}): Colonist | null {
+    const cx = opts.x ?? CENTER_X;
+    const cy = opts.y ?? CENTER_Y;
+    const spread = opts.x === undefined ? 9 : 5;
     let x = -1;
     let y = -1;
     for (let tries = 0; tries < 80; tries++) {
-      const tx = cx + this.rng.int(9) - 4;
-      const ty = cy + this.rng.int(9) - 4;
+      const tx = cx + this.rng.int(spread) - (spread >> 1);
+      const ty = cy + this.rng.int(spread) - (spread >> 1);
       if (this.world.isWalkable(tx, ty) && !this.colonists.some((c) => c.x === tx && c.y === ty)) {
         x = tx;
         y = ty;
@@ -260,7 +266,7 @@ export class Game {
     skills[ROLE_SKILL[r]] = 180 + this.rng.int(120);
     const c: Colonist = {
       id,
-      name: COLONIST_NAMES[id % COLONIST_NAMES.length],
+      name: opts.name ?? COLONIST_NAMES[id % COLONIST_NAMES.length],
       role: r,
       x,
       y,
@@ -1034,10 +1040,7 @@ export class Game {
     if (this.tick % 20 === 0) this.checkMission();
     if (this.tick % Math.floor(DAY_TICKS * 1.5) === 0) this.respawnMonsters();
     this.updateRaid();
-    if (this.tick >= this.nextArrival) {
-      this.nextArrival = this.tick + DAY_TICKS * 2;
-      this.tryArrival();
-    }
+    this.updateVisitors();
   }
 
   /**
@@ -1102,7 +1105,7 @@ export class Game {
   private randomEvent(): void {
     this.nextEvent = this.tick + DAY_TICKS * (3 + this.rng.int(4));
     const w = this.world;
-    const r = this.rng.int(3);
+    const r = this.rng.int(4);
     if (r === 0) {
       const packs: Array<Partial<Record<ItemType, number>>> = [{ plank: 8 }, { cloth: 6 }, { herb: 6, coffee_bean: 4 }, { ingot: 3 }, { bread: 6, jerky: 6 }];
       const pack = packs[this.rng.int(packs.length)];
@@ -1125,8 +1128,14 @@ export class Game {
         this.log(`Um meteoro caiu em (${x}, ${y})! Há minério e gemas no local.`, 'good');
         return;
       }
-    } else if (spawnHerd(this, 'deer', 3 + this.rng.int(3), 22) > 0) {
-      this.log('Um bando de cervos foi avistado ao longe. Marque-os para caça.', 'info');
+    } else if (r === 2) {
+      if (spawnHerd(this, 'deer', 3 + this.rng.int(3), 22) > 0) this.log('Um bando de cervos foi avistado ao longe. Marque-os para caça.', 'info');
+    } else if (this.colonists.length + this.offers.length < MAX_COLONISTS) {
+      // Refugiados pedem abrigo: chegam famintos, mas trabalham duro.
+      const n = 1 + this.rng.int(2);
+      for (let k = 0; k < n; k++) this.makeOffer('refugee');
+      this.alert('visitor', n > 1 ? 'Refugiados pedem abrigo à colônia!' : 'Um refugiado pede abrigo à colônia!');
+      this.log(`${n} refugiado(s) pedem abrigo. Abra os viajantes (👤) para decidir.`, 'good');
     }
   }
 
@@ -1188,10 +1197,161 @@ export class Game {
     this.mission.target = 10 + 10 * this.mission.level;
   }
 
-  private tryArrival(): void {
-    if (this.colonists.length >= MAX_COLONISTS || this.colonists.length >= this.bedCount()) return;
-    const c = this.spawnColonist();
-    if (c) this.log(`${c.name} (${c.role}) se juntou à colônia!`, 'good');
+  // ---------------------------------------------------------------- novos colonos
+
+  /**
+   * Atratividade (0–100): o que faz viajantes quererem morar aqui. Camas livres, bom humor,
+   * comida, beleza, defesa e o Quadro de recrutamento ajudam.
+   */
+  attractionFactors(): Array<[string, number]> {
+    const n = Math.max(1, this.colonists.length);
+    const free = Math.max(0, this.bedCount() - this.colonists.length);
+    const mood = this.colonists.reduce((s, c) => s + c.mood, 0) / n;
+    const counts = this.countAll();
+    let food = 0;
+    for (const t of Object.keys(counts)) if (ITEMS[t].food) food += counts[t] ?? 0;
+    const beauty = this.cache.decor.reduce((s, i) => s + (STRUCTS[this.world.structure[i]].beauty ?? 0), 0);
+    return [
+      ['Camas livres', Math.min(30, free * 12)],
+      ['Humor da colônia', Math.round(mood / 100 * 25)],
+      ['Comida', Math.round(Math.min(1, food / (n * 6)) * 20)],
+      ['Beleza', Math.min(15, Math.round(beauty / 4))],
+      ['Defesas', Math.min(10, this.cache.defense.length * 2)],
+      ['Quadro de recrutamento', this.cache.board.length > 0 ? 20 : 0],
+      ['Invasão em andamento', this.raid?.phase === 'active' ? -30 : 0],
+    ];
+  }
+
+  attraction(): number {
+    return Math.max(0, Math.min(100, this.attractionFactors().reduce((s, [, v]) => s + v, 0)));
+  }
+
+  private pickRole(): Role {
+    // Prefere funções que a colônia ainda não tem.
+    const have = new Set(this.colonists.map((c) => c.role));
+    const missing = ROLES.filter((r) => !have.has(r));
+    const pool = missing.length > 0 && this.rng.int(100) < 65 ? missing : ROLES;
+    return pool[this.rng.int(pool.length)];
+  }
+
+  makeOffer(kind: Offer['kind'], role: Role = this.pickRole()): Offer {
+    const used = new Set([...this.colonists.map((c) => c.name), ...this.offers.map((o) => o.name)]);
+    const free = COLONIST_NAMES.filter((n) => !used.has(n));
+    const name = free.length > 0 ? free[this.rng.int(free.length)] : COLONIST_NAMES[this.rng.int(COLONIST_NAMES.length)];
+    const offer: Offer = { id: this.nextId++, name, role, kind, until: this.tick + DAY_TICKS * 2 };
+    this.offers.push(offer);
+    return offer;
+  }
+
+  /** Aceita o viajante: ele chega pela borda do mapa e caminha até a colônia. */
+  acceptOffer(id: number): boolean {
+    const offer = this.offers.find((o) => o.id === id);
+    if (!offer) return false;
+    if (this.colonists.length >= MAX_COLONISTS) {
+      this.log('A colônia já está lotada (máximo de colonos).', 'info');
+      return false;
+    }
+    const side = this.rng.int(4);
+    const w = this.world;
+    let at: { x: number; y: number } | null = null;
+    for (let k = 0; k < 40 && !at; k++) {
+      const p = 6 + this.rng.int(SURFACE_W - 12);
+      const x = side === 0 ? 3 : side === 1 ? SURFACE_W - 4 : p;
+      const y = side === 2 ? 3 : side === 3 ? SURFACE_H_ - 4 : 6 + this.rng.int(SURFACE_H_ - 12);
+      if (w.isWalkable(x, y)) at = { x, y };
+    }
+    let c = at ? this.spawnColonist(offer.role, { ...at, name: offer.name }) : null;
+    let walked = false;
+    if (c) {
+      const path = findPath(w, c.x, c.y, CENTER_X, CENTER_Y, 12000);
+      if (path) {
+        this.begin(c, 'move', { tx: CENTER_X, ty: CENTER_Y, sx: CENTER_X, sy: CENTER_Y }, path, 1);
+        walked = true;
+      } else {
+        // Sem caminho livre: aparece junto à colônia.
+        this.colonists = this.colonists.filter((k) => k !== c);
+        c = null;
+      }
+    }
+    if (!c) c = this.spawnColonist(offer.role, { name: offer.name });
+    if (!c) return false;
+    this.offers = this.offers.filter((o) => o.id !== id);
+    c.buffs.push({ label: 'Acolhido', mood: 8, until: this.tick + DAY_TICKS });
+    if (offer.kind === 'refugee') c.hunger = 25;
+    this.log(`${c.name} (${ROLE_NAME[c.role].toLowerCase()}) ${walked ? `chegou pelo ${SIDE_NAME[side as 0 | 1 | 2 | 3]} e` : ''} se juntou à colônia!`, 'good');
+    return true;
+  }
+
+  declineOffer(id: number): void {
+    this.offers = this.offers.filter((o) => o.id !== id);
+  }
+
+  /**
+   * Campanha no Quadro de recrutamento: gasta tábuas e comida para atrair um viajante da
+   * função escolhida (chega como oferta em algumas horas).
+   */
+  static readonly RECRUIT_COST = { plank: 3, food: 8 };
+
+  canRecruit(): string | null {
+    if (this.cache.board.length === 0) return 'Construa um Quadro de recrutamento.';
+    if (this.colonists.length + this.recruitQueue.length >= MAX_COLONISTS) return 'A colônia está lotada.';
+    if (this.tick < this.recruitCd) return 'Aguarde: uma campanha por dia.';
+    if (this.countItem('plank') < Game.RECRUIT_COST.plank) return `Faltam tábuas (${Game.RECRUIT_COST.plank}).`;
+    if (this.foodCount() < Game.RECRUIT_COST.food) return `Falta comida (${Game.RECRUIT_COST.food}).`;
+    return null;
+  }
+
+  foodCount(): number {
+    const counts = this.countAll();
+    let food = 0;
+    for (const t of Object.keys(counts)) if (ITEMS[t].food) food += counts[t] ?? 0;
+    return food;
+  }
+
+  recruit(role: Role): string | null {
+    const why = this.canRecruit();
+    if (why) return why;
+    this.consume('plank', Game.RECRUIT_COST.plank);
+    // Gasta a comida mais barata primeiro.
+    let left = Game.RECRUIT_COST.food;
+    const edible = Object.keys(ITEMS).filter((t) => ITEMS[t].food).sort((a, b) => (ITEMS[a].value ?? 0) - (ITEMS[b].value ?? 0));
+    for (const t of edible) {
+      if (left <= 0) break;
+      const have = this.countItem(t);
+      const take = Math.min(have, left);
+      if (take > 0 && this.consume(t, take)) left -= take;
+    }
+    this.recruitCd = this.tick + DAY_TICKS;
+    this.recruitQueue.push({ at: this.tick + Math.floor(DAY_TICKS / 4), role });
+    this.log(`Campanha de recrutamento iniciada: procurando ${ROLE_NAME[role].toLowerCase()}.`, 'info');
+    return null;
+  }
+
+  /** Viajantes aparecem conforme a atratividade; ofertas vencem; campanhas dão frutos. */
+  private updateVisitors(): void {
+    if (this.tick % 20 !== 0) return;
+    const gone = this.offers.filter((o) => this.tick >= o.until);
+    if (gone.length > 0) {
+      this.offers = this.offers.filter((o) => this.tick < o.until);
+      this.log(`${gone.map((o) => o.name).join(', ')} seguiu viagem sem receber resposta.`, 'info');
+    }
+    for (const q of [...this.recruitQueue]) {
+      if (this.tick < q.at) continue;
+      this.recruitQueue = this.recruitQueue.filter((k) => k !== q);
+      const o = this.makeOffer('recruit', q.role);
+      this.alert('visitor', `${o.name} (${ROLE_NAME[o.role].toLowerCase()}) respondeu ao anúncio!`);
+      this.log(`${o.name} respondeu ao anúncio e quer se juntar.`, 'good');
+    }
+    // Uma vez por dia, a sorte depende da atratividade.
+    if (this.tick % DAY_TICKS === Math.floor(DAY_TICKS / 2) && this.colonists.length + this.offers.length < MAX_COLONISTS) {
+      const chance = Math.max(0.08, Math.min(0.8, (this.attraction() - 15) / 90));
+      if (this.rng.next() < chance) {
+        const o = this.makeOffer('wanderer');
+        // Com cama livre, o viajante já entra direto.
+        if (this.bedCount() > this.colonists.length) this.acceptOffer(o.id);
+        else this.alert('visitor', `${o.name} (${ROLE_NAME[o.role].toLowerCase()}) quer se juntar à colônia!`);
+      }
+    }
   }
 
   // ---------------------------------------------------------------- cache
@@ -1200,7 +1360,7 @@ export class Game {
     const w = this.world;
     const c = this.cache;
     c.chop.length = c.mine.length = c.fish.length = c.sow.length = c.harvest.length = 0;
-    c.stock.length = c.station.length = c.bed.length = c.decor.length = c.table.length = c.chest.length = c.defense.length = 0;
+    c.stock.length = c.station.length = c.bed.length = c.decor.length = c.table.length = c.chest.length = c.defense.length = c.board.length = 0;
     const prevScare = c.scare;
     c.scare = [];
     const planting = isPlantingSeason(this.tick);
@@ -1246,6 +1406,7 @@ export class Game {
         if (s === TABLE_ID) c.table.push(i);
         if (s === CHEST_ID) c.chest.push(i);
         if (s === SCARECROW_ID) c.scare.push(i);
+        if (s === BOARD_ID) c.board.push(i);
         if (def.cat === 'defense' && (s === TOWER_ID || s === POST_ID || s === BALLISTA_ID || GATES[s] === 1)) c.defense.push(i);
       }
     }
@@ -2672,7 +2833,9 @@ export class Game {
       squad: { ...this.squad, rally: this.squad.rally ? { ...this.squad.rally } : null, patrol: this.squad.patrol.map((p) => ({ ...p })) },
       mission: { ...this.mission },
       nextRaid: this.nextRaid,
-      nextArrival: this.nextArrival,
+      offers: this.offers.map((o) => ({ ...o })),
+      recruitQueue: this.recruitQueue.map((q) => ({ ...q })),
+      recruitCd: this.recruitCd,
       nextId: this.nextId,
       nextBill: this.nextBill,
       gameOver: this.gameOver,
@@ -2738,7 +2901,9 @@ export class Game {
     this.squad = { ...this.squad, ...s.squad, patrol: (s.squad.patrol ?? []).map((p) => ({ ...p })) };
     this.mission = { ...s.mission };
     this.nextRaid = s.nextRaid;
-    this.nextArrival = s.nextArrival;
+    this.offers = (s.offers ?? []).map((o) => ({ ...o }));
+    this.recruitQueue = (s.recruitQueue ?? []).map((q) => ({ ...q }));
+    this.recruitCd = s.recruitCd ?? 0;
     this.nextId = s.nextId;
     this.nextBill = s.nextBill;
     this.gameOver = s.gameOver;

@@ -161,4 +161,5 @@ export const SEASONS = ['Primavera', 'Verão', 'Outono', 'Inverno'];
 export const STATUS_NAMES = ['Posto Avançado', 'Vilarejo', 'Vila', 'Cidade', 'Metrópole'];
 export const COLONIST_NAMES = [
   'Aldric', 'Brenna', 'Cael', 'Dara', 'Edda', 'Fenn', 'Gwen', 'Hob', 'Isolde', 'Joren', 'Kira', 'Lorcan',
+  'Maren', 'Nolan', 'Orla', 'Perrin', 'Quill', 'Rowan', 'Sela', 'Torvin', 'Ulla', 'Varek', 'Wren', 'Yara',
 ];
