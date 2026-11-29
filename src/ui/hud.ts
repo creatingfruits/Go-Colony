@@ -190,6 +190,10 @@ export class Hud {
     );
     $('btn-events').addEventListener('click', () => this.openEvents());
     $('btn-game').addEventListener('click', () => this.openGameMenu());
+    $('btn-home').addEventListener('click', () => {
+      const v = this.view();
+      this.camera.centerOn(this.game.colony.x, this.game.colony.y, v.w, v.h);
+    });
     $('btn-depth').addEventListener('click', () => {
       const underground = this.camera.layer === 'cave';
       const v = this.view();
@@ -875,6 +879,7 @@ export class Hud {
         row('Status', STATUS_NAMES[Math.min(g.mission.level, STATUS_NAMES.length - 1)]) +
         row('População', `${pop}/${cap}`) +
         row('Atratividade', `${g.attraction()}/100`) +
+        row('Território', `centro (${g.colony.x}, ${g.colony.y}) · raio ${g.colony.r}`) +
         `<p class="hint">${g.attractionFactors().filter(([, v]) => v !== 0).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(' · ') || 'Nada atrai viajantes ainda.'}</p>` +
         row('Riqueza', String(g.wealth())) +
         row('Camas', String(g.bedCount())) +

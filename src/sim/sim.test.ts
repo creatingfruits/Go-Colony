@@ -2440,3 +2440,85 @@ describe('arqueiros nas torres sob ataque', () => {
     }
   });
 });
+
+describe('território da colônia', () => {
+  it('o centro acompanha onde há mais construção', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const base = { ...g.colony };
+    // Um conjunto de paredes e camas longe do centro do mapa.
+    for (let dx = 0; dx < 12; dx++) {
+      for (const y of [30, 40]) {
+        const i = w.index(40 + dx, y);
+        w.tiles[i] = Tile.Grass;
+        w.trees[i] = 0;
+        w.structure[i] = S('wall_stone');
+      }
+    }
+    for (let k = 0; k < 4; k++) {
+      const i = w.index(42 + k * 2, 35);
+      w.tiles[i] = Tile.Grass;
+      w.trees[i] = 0;
+      w.structure[i] = S('bed_wood');
+    }
+    g.refreshCache();
+    const moved = Math.hypot(g.colony.x - base.x, g.colony.y - base.y);
+    expect(moved).toBeGreaterThan(20);
+    expect(g.colony.r).toBeGreaterThanOrEqual(12);
+    // Sem construções, volta ao padrão.
+    const h = new Game(920);
+    expect(h.colony.r).toBeGreaterThanOrEqual(12);
+  });
+
+  it('colonistas ociosos não vagam para longe do território', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    for (let dy = -30; dy <= 30; dy++) for (let dx = -30; dx <= 30; dx++) {
+      const i = g.world.index(cx + dx, cy + dy);
+      g.world.tiles[i] = Tile.Grass;
+      g.world.trees[i] = 0;
+      g.world.ore[i] = 0;
+    }
+    g.refreshCache();
+    for (const c of g.colonists) {
+      c.equipCheck = Infinity;
+      c.stashAt = Infinity;
+      c.hunger = 100;
+      for (const wt of Object.keys(c.work)) c.work[wt as keyof typeof c.work] = 0;
+    }
+    let far = 0;
+    run(g, 2500, () => {
+      for (const c of g.colonists) {
+        c.hunger = 100;
+        c.energy = 100;
+        far = Math.max(far, Math.hypot(c.x - g.colony.x, c.y - g.colony.y));
+      }
+    }, 10);
+    expect(far).toBeLessThanOrEqual(g.colony.r + 6);
+  });
+
+  it('colono longe da colônia volta para casa quando ocioso', () => {
+    const g = new Game(920);
+    const { cx, cy } = center(g);
+    for (let dy = -40; dy <= 40; dy++) for (let dx = -40; dx <= 40; dx++) {
+      const i = g.world.index(cx + dx, cy + dy);
+      g.world.tiles[i] = Tile.Grass;
+      g.world.trees[i] = 0;
+      g.world.ore[i] = 0;
+    }
+    g.refreshCache();
+    const c = g.colonists[0];
+    for (const k of g.colonists) {
+      k.equipCheck = Infinity;
+      k.stashAt = Infinity;
+      for (const wt of Object.keys(k.work)) k.work[wt as keyof typeof k.work] = 0;
+    }
+    c.x = c.fx = cx + 35;
+    c.y = c.fy = cy;
+    run(g, 900, () => {
+      c.hunger = 100;
+      c.energy = 100;
+    }, 10);
+    expect(Math.hypot(c.x - g.colony.x, c.y - g.colony.y)).toBeLessThan(g.colony.r + 4);
+  });
+});

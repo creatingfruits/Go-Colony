@@ -142,6 +142,8 @@ export class Game {
   weatherUntil = 0;
   nextEvent = DAY_TICKS * 3;
   turretCd = new Map<number, number>();
+  /** Território da colônia: centro e raio, calculados onde há mais construção. */
+  colony = { x: CENTER_X, y: CENTER_Y, r: 14 };
   /** Tile → obra que o cobre (inclui os tiles extras de obras grandes). */
   bpCover = new Map<number, number>();
   lastAmmoHint = -99999;
@@ -926,10 +928,11 @@ export class Game {
     const pts = this.cache.defense.map((i) => ({ x: i % w.width, y: Math.floor(i / w.width) })).filter((p) => w.canPass(p.x, p.y));
     if (pts.length > 0) return pts;
     const out: Array<{ x: number; y: number }> = [];
-    for (const [dx, dy] of [[14, 0], [0, 14], [-14, 0], [0, -14]]) {
+    const ring = Math.round(this.colony.r * 0.85);
+    for (const [dx, dy] of [[ring, 0], [0, ring], [-ring, 0], [0, -ring]]) {
       for (let k = 0; k < 6; k++) {
-        const x = CENTER_X + dx - Math.sign(dx) * k;
-        const y = CENTER_Y + dy - Math.sign(dy) * k;
+        const x = this.colony.x + dx - Math.sign(dx) * k;
+        const y = this.colony.y + dy - Math.sign(dy) * k;
         if (w.canPass(x, y)) {
           out.push({ x, y });
           break;
@@ -1450,6 +1453,7 @@ export class Game {
     c.stock.length = c.station.length = c.bed.length = c.decor.length = c.table.length = c.chest.length = c.defense.length = c.board.length = 0;
     const prevScare = c.scare;
     c.scare = [];
+    const territory: Array<[number, number, number]> = [];
     const planting = isPlantingSeason(this.tick);
     const growing = seasonOf(this.tick) <= 2;
     for (let i = 0; i < w.zone.length; i++) {
@@ -1485,6 +1489,15 @@ export class Game {
         }
       }
       const s = w.structure[i];
+      if (i % w.width < SURFACE_W) {
+        // Peso de cada coisa na definição do território.
+        let weight = 0;
+        if (s && s !== MINE_ENTRANCE && s !== STAIRS && (w.anchor[i] === 0 || w.anchor[i] - 1 === i)) {
+          const d = STRUCTS[s];
+          weight = d.comfort || d.station ? 3 : d.cat === 'wall' || d.cat === 'defense' ? 2 : 1;
+        } else if (w.floor[i] || z === 1 || z === 2) weight = 0.5;
+        if (weight) territory.push([i % w.width, Math.floor(i / w.width), weight]);
+      }
       if (s && (w.anchor[i] === 0 || w.anchor[i] - 1 === i)) {
         const def = STRUCTS[s];
         if (def.station) c.station.push(i);
@@ -1499,6 +1512,34 @@ export class Game {
     }
     this.computeRooms();
     this.classifyChests();
+    this.computeColony(territory);
+  }
+
+  /** Centro = média ponderada das construções; raio cobre 85% do peso (mais uma folga). */
+  private computeColony(pts: Array<[number, number, number]>): void {
+    let total = 0;
+    let sx = 0;
+    let sy = 0;
+    for (const [x, y, wt] of pts) {
+      total += wt;
+      sx += x * wt;
+      sy += y * wt;
+    }
+    if (total < 6) {
+      this.colony = { x: CENTER_X, y: CENTER_Y, r: 14 };
+      return;
+    }
+    const cx = sx / total;
+    const cy = sy / total;
+    const byDist = pts.map(([x, y, wt]) => [Math.hypot(x - cx, y - cy), wt] as const).sort((a, b) => a[0] - b[0]);
+    let acc = 0;
+    let d85 = 0;
+    for (const [d, wt] of byDist) {
+      acc += wt;
+      d85 = d;
+      if (acc >= total * 0.85) break;
+    }
+    this.colony = { x: Math.round(cx), y: Math.round(cy), r: Math.max(12, Math.min(55, Math.round(d85 + 7))) };
   }
 
   /** Baús em quartos são pessoais; os perto de estoques guardam o que sobra no chão. */
@@ -2167,7 +2208,8 @@ export class Game {
         if (p) return this.begin(c, 'guard', { tx: px, ty: py, sx: px, sy: py }, p, Infinity);
       }
     }
-    const rally = this.squad.rally;
+    // Sem ponto marcado, o esquadrão se reúne no centro da colônia.
+    const rally = this.squad.rally ?? { x: this.colony.x, y: this.colony.y };
     let sx = c.x;
     let sy = c.y;
     let path: number[] = [];
@@ -2292,11 +2334,39 @@ export class Game {
     return this.begin(c, 'equip', { tx: it.x, ty: it.y, sx: it.x, sy: it.y }, path, 4, [`item:${i}`], { itemType: it.type });
   }
 
+  /**
+   * Passeios ficam dentro do território da colônia: quem está fora volta para casa e quem
+   * está dentro escolhe destinos dentro do limite (em vez de vagar pelo mapa).
+   */
   private tryWander(c: Colonist): boolean {
     const w = this.world;
-    const tx = c.x + this.rng.int(21) - 10;
-    const ty = c.y + this.rng.int(21) - 10;
-    const path = findPath(w, c.x, c.y, tx, ty, 1500);
+    const home = this.colony;
+    const inside = (x: number, y: number, slack = 0): boolean => !w.inCave(c.x) === !w.inCave(x) && Math.hypot(x - home.x, y - home.y) <= home.r + slack;
+    let tx = c.x;
+    let ty = c.y;
+    if (!w.inCave(c.x) && !inside(c.x, c.y, 3)) {
+      // Longe da colônia: volta para um ponto livre perto do centro.
+      for (let k = 0; k < 12; k++) {
+        const x = Math.round(home.x + (this.rng.next() - 0.5) * home.r);
+        const y = Math.round(home.y + (this.rng.next() - 0.5) * home.r);
+        if (w.canPass(x, y)) {
+          tx = x;
+          ty = y;
+          break;
+        }
+      }
+    } else {
+      for (let k = 0; k < 8; k++) {
+        const x = c.x + this.rng.int(17) - 8;
+        const y = c.y + this.rng.int(17) - 8;
+        if (w.canPass(x, y) && (w.inCave(c.x) || inside(x, y))) {
+          tx = x;
+          ty = y;
+          break;
+        }
+      }
+    }
+    const path = findPath(w, c.x, c.y, tx, ty, 6000);
     if (!path || path.length === 0) return false;
     if (!c.bubble && this.rng.int(100) < 10) this.say(c, c.mood > 70 ? '😊' : c.mood < 45 ? '😞' : '🙂', 50);
     return this.begin(c, 'wander', { tx, ty, sx: tx, sy: ty }, path, 1);

@@ -980,6 +980,19 @@ export class Renderer {
   private drawPatrol(T: number, lw: number): void {
     const { ctx, game } = this;
     const pts = game.squad.patrol;
+    // Limite do território da colônia (aparece ao marcar ponto ou ronda).
+    if (this.overlay.tool === 'patrol' || this.overlay.tool === 'rally') {
+      const col = game.colony;
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = '#ffe27a';
+      ctx.lineWidth = 1.4 * lw;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(col.x * TILE + 8, col.y * TILE + 8, col.r * TILE, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
     if (pts.length === 0) return;
     const editing = this.overlay.tool === 'patrol';
     ctx.globalAlpha = editing ? 0.95 : 0.4;
