@@ -564,6 +564,11 @@ export function updateEvents(g: Game): void {
   // Missões dos visitantes (poucos NPCs).
   if (g.npcs.length > 0) for (const n of [...g.npcs]) if (n.mission) missionStep(g, n);
 
+  // Dica única: o mundo tem aldeias para descobrir.
+  if (g.tick === DAY_TICKS * 2 && !g.villages.some((v) => v.discovered) && g.villages.length > 0) {
+    g.log('🗺️ O mapa é grande e tem aldeias vizinhas. Explore (ou arraste a câmera) para descobri-las e use o menu 🏘️ Aldeias.', 'info');
+  }
+
   if (g.tick % 20 === 0) {
     // Descoberta: colonos perto de uma aldeia (ou a câmera) a revelam.
     for (const v of g.villages) {

@@ -1576,7 +1576,7 @@ export class Hud {
       chip(itemIcon('plank'), counts.plank ?? 0, '', 'Tábuas', 'item:plank') +
       chip(itemIcon('bread'), food, lowFood ? 'low' : '', lowFood ? 'Pouca comida!' : 'Comida', 'item:bread') +
       chip(itemIcon('ingot'), counts.ingot ?? 0, 'goal', `Missão: ${g.mission.target} lingotes`, 'item:ingot') +
-      `<button class="rc" data-open="economy" title="Moedas">🪙 ${g.gold}</button>` +
+      `<button class="rc" data-open="economy" title="Moedas: ${g.gold}">🪙 ${g.gold >= 10000 ? `${Math.round(g.gold / 1000)}k` : g.gold}</button>` +
       `<span class="rc">👥 ${g.colonists.length}</span>` +
       (pendingLetters(g).length > 0 ? `<button class="rc visitor" data-open="letters">✉️ ${pendingLetters(g).length} carta(s)</button>` : '') +
       (g.expedition() ? `<button class="rc exp" data-open="mine">🧭 ${EXP_STATE[g.expedition()!.state]}</button>` : '') +
