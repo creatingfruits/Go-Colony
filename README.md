@@ -47,6 +47,10 @@ Adicione `?debug=1` à URL para ver FPS e usar `window.__colony`; `?seed=123` mu
 - **Configurações** (Jogo → ⚙️): volumes (geral, música, efeitos, ambiente), qualidade gráfica, nível de partículas, nomes/barras/balões/clima, FPS, mensagens, vibração, intervalo do autosave, pausar com menus; e regras do jogo: invasões (desligadas/raras/normais/frequentes), fome e cansaço, crescimento das plantações, limite de colonos, convocação automática, viajantes e pausa na invasão.
 - Salvamento automático em IndexedDB (versão 5; saves de versões anteriores não são compatíveis).
 
+## Balanceamento
+
+Os números foram calibrados com um simulador de combate headless (`src/sim/balance.sim.test.ts`, só roda com `BALANCE=1`; variáveis `BALANCE_SIZES`, `BALANCE_DAY`, `BALANCE_SOLDIERS`, `BALANCE_SEEDS`, `BALANCE_OUT`). Ele lança invasões contra soldados com cada nível de equipamento e contra magos de vários níveis e mede vitórias e mortes. Metas: sem equipamento a primeira invasão custa vidas, couro basta no início, ferro/aço são necessários mais tarde, e um mago vale cerca de um soldado (não mais). Invasores ganham vida/dano com o tempo (`raidScale`), o tamanho da invasão cresce com o tempo, a missão e a colônia, a armadura tem teto de 60%, linhagens raras de magia somam ~9% e ferro/aço/cajados custam mais material e tempo.
+
 ## Estrutura
 
 - `src/data/`: itens, receitas, estruturas, plantações, funções (somente dados).

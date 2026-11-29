@@ -593,7 +593,7 @@ describe('equipamentos', () => {
     c.equip.body = { type: 'iron_armor', dur: 500 };
     c.equip.head = { type: 'iron_helmet', dur: 400 };
     damageColonist(g, c, 10);
-    expect(c.hp).toBe(94);
+    expect(c.hp).toBe(93);
     expect(c.equip.body!.dur + c.equip.head!.dur).toBeLessThan(900);
   });
 
@@ -3074,7 +3074,7 @@ describe('magia', () => {
     const m = mage(g, { affinity: 'ice' }, 3);
     m.magic!.mana = 5;
     m.equip.weapon = { type: 'arcane_staff', dur: 800 };
-    expect(spellPower(m)).toBeGreaterThan(1.6);
+    expect(spellPower(m)).toBeGreaterThan(1.4);
     g.items.clear();
     const xp = m.skills.magic;
     for (let t = 0; t < 400; t++) {
@@ -3088,7 +3088,7 @@ describe('magia', () => {
     m.magic!.mana = 0;
     g.placeItem('mana_potion', 2, m.x + 1, m.y);
     run(g, 200);
-    expect(m.magic!.mana).toBeGreaterThan(40);
+    expect(m.magic!.mana).toBeGreaterThan(25);
   });
 
   it('mages de verdade: aparecem como candidatos, e salvar/carregar mantém magia, forma e efeitos', () => {
