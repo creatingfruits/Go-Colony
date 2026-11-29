@@ -53,7 +53,7 @@ import { floorIcon, heldIcon, itemIcon, structIcon } from './icons';
 import { beep } from './sound';
 import { sfx, setVolume } from './audio';
 import { resetSettings, setSetting, settings, type Settings } from './settings';
-import { Game as GameClass } from '../sim/game';
+import { DAY_TICKS, Game as GameClass } from '../sim/game';
 import { sameTool, toolLabel, ui, type Tool } from './state';
 
 interface MenuItem {
