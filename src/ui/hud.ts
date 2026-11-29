@@ -1,4 +1,5 @@
-import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y } from '../sim/world';
+import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H, SURFACE_W } from '../sim/world';
+import { SIDE_NAME } from '../sim/combat';
 import {
   CAT_NAME,
   CAT_ORDER,
@@ -41,6 +42,7 @@ import { efficiency } from '../sim/needs';
 import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { describe, inspectAt, type Card } from './inspect';
 import { floorIcon, heldIcon, itemIcon, structIcon } from './icons';
+import { beep, isMuted, setMuted } from './sound';
 import { sameTool, toolLabel, ui, type Tool } from './state';
 
 interface MenuItem {
@@ -144,6 +146,8 @@ export class Hud {
   private onlyRole = false;
   private queueCmd = false;
   private resHtml = '';
+  private alertHtml = '';
+  private seenAlert = -1;
   private crewHtml = '';
 
   constructor(
@@ -166,6 +170,19 @@ export class Hud {
       else this.camera.centerOn(STAIRS_X, STAIRS_Y, v.w, v.h);
     });
     $('banner-x').addEventListener('click', () => this.setTool(null));
+    $('alertbar').addEventListener('click', (e) => {
+      const act = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')?.dataset.go;
+      const g = this.game;
+      const v = this.view();
+      if (act === 'look' && g.raid) {
+        const foe = g.enemies.find((f) => !f.cave);
+        if (g.raid.phase === 'active' && foe) this.camera.centerOn(foe.x, foe.y, v.w, v.h);
+        else {
+          const s = g.raid.side;
+          this.camera.centerOn(s === 0 ? 4 : s === 1 ? SURFACE_W - 5 : CENTER_X, s === 2 ? 4 : s === 3 ? SURFACE_H - 5 : CENTER_Y, v.w, v.h);
+        }
+      } else if (act === 'draft') g.setDrafted(true);
+    });
     $('crew').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-crew]');
       const c = el && this.game.colonists.find((k) => k.id === Number(el.dataset.crew));
@@ -857,11 +874,13 @@ export class Hud {
     this.openModal(
       () => `<h2>Jogo</h2><div class="grid3">
         <button class="big" data-act="save">Salvar agora</button>
+        <button class="big" data-act="sound">${isMuted() ? '🔇 Som desligado' : '🔊 Som ligado'}</button>
         <button class="big" data-act="help">Como jogar</button>
         <button class="big danger" data-act="new">Novo jogo</button></div>
         <p class="hint">O jogo salva sozinho a cada 20 segundos.</p>`,
       {
         save: () => void this.hooks.save().then(() => this.toast('Jogo salvo')),
+        sound: () => setMuted(!isMuted()),
         help: () => this.openHelp(),
         new: () => this.openConfirmNew(),
       },
@@ -909,6 +928,7 @@ export class Hud {
     $('season').classList.toggle('plant', isPlantingSeason(g.tick));
     $('mission').textContent = `Lingotes ${Math.min(g.countItem('ingot'), g.mission.target)}/${g.mission.target} · 👥 ${g.colonists.length}`;
     this.updateMenu();
+    this.updateAlerts();
     this.updateResources();
     this.updateCrew();
     this.refreshModal();
@@ -928,6 +948,40 @@ export class Hud {
           <button class="big danger" data-act="again">Novo jogo</button>`,
         { again: () => this.hooks.newGame() },
       );
+    }
+  }
+
+  /** Faixa de alerta de invasão (com contagem), vinheta vermelha, aviso sonoro. */
+  private updateAlerts(): void {
+    const g = this.game;
+    const foes = g.enemies.filter((e) => !e.cave).length;
+    let html = '';
+    let cls = '';
+    if (g.raid?.phase === 'warning') {
+      const secs = Math.max(0, Math.ceil((g.raid.at - g.tick) / 10 / Math.max(1, g.speed)));
+      html = `<span>⚠️ Batedores no <b>${SIDE_NAME[g.raid.side].toUpperCase()}</b> · invasão em ${secs}s</span><button data-go="look">Ver</button>`;
+      cls = 'warn';
+    } else if (g.raid?.phase === 'active' && foes > 0) {
+      const soldiers = g.colonists.filter((c) => c.squad).length;
+      html = `<span>🚨 <b>INVASÃO!</b> ${foes} inimigo(s) · ${g.squad.drafted ? 'soldados em alerta' : `${soldiers} soldado(s) livres`}</span><button data-go="look">Ver</button>${g.squad.drafted ? '' : '<button data-go="draft">Convocar</button>'}`;
+      cls = 'raid';
+    }
+    if (html !== this.alertHtml) {
+      this.alertHtml = html;
+      $('alertbar').innerHTML = html;
+      $('alertbar').className = cls;
+    }
+    $('vignette').classList.toggle('on', cls === 'raid');
+    const a = g.lastAlert;
+    if (a.tick !== this.seenAlert && a.tick >= 0) {
+      this.seenAlert = a.tick;
+      if (a.kind === 'warn' || a.kind === 'raid') {
+        this.toast(a.text);
+        beep(a.kind);
+      } else if (a.kind === 'clear' || a.kind === 'visitor') {
+        this.toast(a.text);
+        beep('good');
+      }
     }
   }
 

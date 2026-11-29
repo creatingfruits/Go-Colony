@@ -1588,3 +1588,36 @@ import { spawnAnimal, updateAnimal } from './wildlife';
 function spawnAnimalAt(g: Game, kind: 'rabbit' | 'deer' | 'boar', x: number, y: number) {
   return spawnAnimal(g, kind, x, y);
 }
+
+describe('invasões com aviso', () => {
+  it('há aviso com direção antes do ataque, depois alerta, convocação automática e fim claro', () => {
+    const g = new Game(920);
+    g.nextRaid = 1200;
+    run(g, 1200 - 800); // dentro da janela de aviso
+    expect(g.raid?.phase).toBe('warning');
+    expect(g.lastAlert.kind).toBe('warn');
+    expect(g.enemies.filter((e) => !e.cave)).toHaveLength(0); // ainda não chegaram
+    const side = g.raid!.side;
+    g.speed = 3;
+    run(g, 1200 - g.tick + 2);
+    expect(g.raid?.phase).toBe('active');
+    expect(g.raid?.side).toBe(side);
+    expect(g.lastAlert.kind).toBe('raid');
+    expect(g.speed).toBe(1);
+    expect(g.squad.drafted).toBe(true);
+    expect(g.autoDrafted).toBe(true);
+    // Elimina os invasores: o alerta termina e os soldados voltam à rotina.
+    for (const e of [...g.enemies]) if (!e.cave) killEnemy(g, e);
+    run(g, 5);
+    expect(g.raid).toBeNull();
+    expect(g.lastAlert.kind).toBe('clear');
+    expect(g.squad.drafted).toBe(false);
+  });
+
+  it('o aviso e o ataque sobrevivem ao salvar', () => {
+    const g = new Game(920);
+    g.raid = { phase: 'warning', side: 2, size: 4, at: 5000 };
+    const h = new Game(920, g.snapshot());
+    expect(h.raid).toEqual({ phase: 'warning', side: 2, size: 4, at: 5000 });
+  });
+});

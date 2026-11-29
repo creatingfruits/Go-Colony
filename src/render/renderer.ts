@@ -38,6 +38,7 @@ import {
   type TaskKind,
 } from '../sim/game';
 import { CHEST_ID, CHEST_SLOTS } from '../sim/storage';
+import { CENTER_X, CENTER_Y, SURFACE_H, SURFACE_W } from '../sim/world';
 import { Tile } from '../sim/world';
 import type { Camera } from './camera';
 import { Effects } from './effects';
@@ -457,6 +458,7 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawLighting(hourOf(game.tick), lights, scale, ox, oy, T, cave);
     this.drawWeather(T, cave);
+    this.drawThreats(ox, oy, scale, T, cave);
     const tint = ['', '', 'rgba(255,140,40,0.07)', 'rgba(190,215,255,0.16)'][seasonOf(game.tick)];
     if (tint && !cave) {
       ctx.fillStyle = tint;
@@ -805,6 +807,60 @@ export class Renderer {
     if (this.overlay.sel?.type === 'animal' && this.overlay.sel.id === a.id) this.ring(feetX, feetY, '#ffd23f', T);
   }
 
+  /** Setas nas bordas da tela para inimigos fora de vista e para a direção dos batedores. */
+  private drawThreats(ox: number, oy: number, scale: number, T: number, cave: boolean): void {
+    const { ctx, game, canvas } = this;
+    if (cave || !game.raid) return;
+    const W = canvas.width;
+    const H = canvas.height;
+    const m = 30 * this.dpr;
+    const pulse = 0.65 + 0.35 * Math.sin(T * 7);
+    const points: Array<[number, number, string, number]> = [];
+    if (game.raid.phase === 'warning') {
+      const s = game.raid.side;
+      const wx = (s === 0 ? 2 : s === 1 ? SURFACE_W - 2 : CENTER_X) * TILE + 8;
+      const wy = (s === 2 ? 2 : s === 3 ? SURFACE_H - 2 : CENTER_Y) * TILE + 8;
+      points.push([wx * scale - ox, wy * scale - oy, '#ffb020', 0]);
+    } else {
+      let shown = 0;
+      const foes = game.enemies.filter((e) => !e.cave).sort((a, b) => a.x - b.x);
+      for (const e of foes) {
+        const px = (e.x * TILE + 8) * scale - ox;
+        const py = (e.y * TILE + 8) * scale - oy;
+        if (px >= 0 && py >= 0 && px <= W && py <= H) continue;
+        if (shown++ >= 6) break;
+        points.push([px, py, '#ff3a3a', 1]);
+      }
+    }
+    for (const [px, py, color] of points) {
+      const cx = W / 2;
+      const cy = H / 2;
+      const dx = px - cx;
+      const dy = py - cy;
+      const k = Math.min((W / 2 - m) / Math.max(1e-3, Math.abs(dx)), (H / 2 - m) / Math.max(1e-3, Math.abs(dy)), 1);
+      const ax = cx + dx * k;
+      const ay = cy + dy * k;
+      const ang = Math.atan2(dy, dx);
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(ang);
+      ctx.globalAlpha = pulse;
+      ctx.beginPath();
+      ctx.moveTo(14 * this.dpr, 0);
+      ctx.lineTo(-8 * this.dpr, -10 * this.dpr);
+      ctx.lineTo(-3 * this.dpr, 0);
+      ctx.lineTo(-8 * this.dpr, 10 * this.dpr);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 2 * this.dpr;
+      ctx.strokeStyle = '#2b0a0a';
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   /** Chuva ou neve por cima do mapa (só na superfície). */
   private drawWeather(T: number, cave: boolean): void {
     const { ctx, game, canvas } = this;
@@ -874,6 +930,14 @@ export class Renderer {
     drawEnemy(ctx, e.kind as EnemyArt, pose);
     ctx.restore();
     hpBars.push([feetX, feetY - 19 * big, e.hp / e.maxHp]);
+    if (!e.cave && game.raid) {
+      // Anel vermelho pulsante: os invasores se destacam no mapa durante o ataque.
+      ctx.strokeStyle = `rgba(255,50,50,${0.5 + 0.4 * Math.sin(T * 8)})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(feetX, feetY + 0.4, 8 * big, 3.4 * big, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (this.overlay.sel?.type === 'enemy' && this.overlay.sel.id === e.id) this.ring(feetX, feetY, '#ff5a5a', T);
     if (e.cave && e.kind === 'golem') lights.push([feetX, feetY - 12, 3 * TILE, 0.5]);
   }

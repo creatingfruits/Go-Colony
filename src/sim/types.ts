@@ -143,6 +143,23 @@ export interface Colonist {
   cloth: number;
 }
 
+/** Estado de uma invasão: aviso prévio (batedores) e ataque em andamento. */
+export interface RaidAlert {
+  phase: 'warning' | 'active';
+  /** Borda de onde vem: 0 oeste, 1 leste, 2 norte, 3 sul. */
+  side: 0 | 1 | 2 | 3;
+  size: number;
+  /** Tick em que o ataque começa (aviso) ou começou (ativo). */
+  at: number;
+}
+
+/** Último aviso importante, para o HUD (faixa, som, vinheta). */
+export interface AlertMsg {
+  tick: number;
+  kind: 'warn' | 'raid' | 'clear' | 'info' | 'visitor';
+  text: string;
+}
+
 export type Weather = 'clear' | 'rain' | 'snow';
 
 export type AnimalKind = 'rabbit' | 'deer' | 'boar';
@@ -251,6 +268,8 @@ export interface Snapshot {
   chests: Array<[number, Item[]]>;
   animals: Animal[];
   weather: Weather;
+  raid: RaidAlert | null;
+  autoDrafted: boolean;
   chestPreset: Array<[number, number]>;
   mineBuilt: boolean;
   workDone: Array<[number, number]>;

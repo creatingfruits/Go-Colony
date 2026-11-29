@@ -59,11 +59,16 @@ export function spawnEnemy(g: Game, x: number, y: number, kind: EnemyKind = 'rai
 }
 
 /** Invasores chegam pelas bordas; a composição cresce com o tempo e o nível. */
-export function spawnRaid(g: Game): void {
+/** Quantos invasores a próxima investida traz. */
+export function raidSize(g: Game): number {
+  return 2 + g.mission.level + Math.floor(g.tick / DAY_TICKS / 6);
+}
+
+export const SIDE_NAME = ['oeste', 'leste', 'norte', 'sul'] as const;
+
+export function spawnRaid(g: Game, side: 0 | 1 | 2 | 3 = g.rng.int(4) as 0 | 1 | 2 | 3, n: number = raidSize(g)): number {
   const w = g.world;
   const days = g.tick / DAY_TICKS;
-  const n = 2 + g.mission.level + Math.floor(days / 6);
-  const side = g.rng.int(4);
   let spawned = 0;
   const counts: Record<string, number> = {};
   for (let tries = 0; tries < 300 && spawned < n; tries++) {
@@ -79,8 +84,9 @@ export function spawnRaid(g: Game): void {
   }
   if (spawned > 0) {
     const parts = Object.entries(counts).map(([k, v]) => `${v} ${ENEMY_TYPES[k as EnemyKind].name.toLowerCase()}(s)`);
-    g.log(`Ataque! ${parts.join(', ')} se aproximam.`, 'bad');
+    g.log(`INVASÃO pelo ${SIDE_NAME[side]}! ${parts.join(', ')} se aproximam.`, 'bad');
   }
+  return spawned;
 }
 
 export function nearestEnemy(g: Game, x: number, y: number, max: number): { enemy: Enemy; dist: number } | null {

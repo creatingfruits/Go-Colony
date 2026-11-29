@@ -1,3 +1,4 @@
+import { unlockSound } from './ui/sound';
 import * as art from './art/sprites';
 import { SURFACE_W } from './sim/world';
 
@@ -80,6 +81,7 @@ async function boot(): Promise<void> {
   const first = game.colonists[0];
   if (first) camera.centerOn(first.x, first.y, renderer.viewW, renderer.viewH);
 
+  document.addEventListener('pointerdown', () => unlockSound(), { once: true });
   window.addEventListener('resize', () => renderer.resize());
   window.addEventListener('orientationchange', () => renderer.resize());
   setInterval(() => void save(), 20000);

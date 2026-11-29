@@ -41,7 +41,7 @@ import {
   skillLevel,
 } from './common';
 import { issueCommand, runCommand } from './commands';
-import { colonistAttack, nearestEnemy, spawnEnemy as spawnEnemyImpl, spawnRaid, updateEnemy } from './combat';
+import { SIDE_NAME, colonistAttack, nearestEnemy, raidSize, spawnEnemy as spawnEnemyImpl, spawnRaid, updateEnemy } from './combat';
 import { arriveCraft, completeCraft, tryCraft } from './craft';
 import { equipGear, findBetterGear, slotOf, toolPower, wear } from './gear';
 import { efficiency, moodFactors, walkSpeed } from './needs';
@@ -51,7 +51,9 @@ import { SCARECROW_ID } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS, CHEST_STOCK_RADIUS, presetAccepts } from './storage';
 import { Random } from './rng';
 import type {
+  AlertMsg,
   Animal,
+  RaidAlert,
   Bill,
   Blueprint,
   Colonist,
@@ -89,6 +91,9 @@ export type {
 } from './types';
 
 const TASK_WORK: Record<string, number> = { chop: CHOP_WORK, mine: MINE_WORK, fish: FISH_WORK, sow: 15, harvest: 15, eat: 8, haul: 2 };
+
+/** Segundos de aviso antes de uma invasão (em ticks). */
+const RAID_WARNING_TICKS = 900;
 
 const EMOTE: Partial<Record<TaskKind, { text: string; always: boolean }>> = {
   chop: { text: '🪓', always: false },
@@ -155,6 +160,9 @@ export class Game {
   /** 0 = pausado, 1..3 = velocidade. */
   speed = 1;
   nextRaid = DAY_TICKS * 5;
+  raid: RaidAlert | null = null;
+  autoDrafted = false;
+  lastAlert: AlertMsg = { tick: -9999, kind: 'info', text: '' };
   nextArrival = DAY_TICKS * 2;
   nextId = 0;
   nextBill = 1;
@@ -818,14 +826,54 @@ export class Game {
     if (this.tick % TICKS_PER_MONTH === 0) this.monthly();
     if (this.tick % 20 === 0) this.checkMission();
     if (this.tick % Math.floor(DAY_TICKS * 1.5) === 0) this.respawnMonsters();
-    if (this.tick >= this.nextRaid) {
-      spawnRaid(this);
-      this.nextRaid = this.tick + DAY_TICKS * 3 + this.rng.int(DAY_TICKS * 2);
-    }
+    this.updateRaid();
     if (this.tick >= this.nextArrival) {
       this.nextArrival = this.tick + DAY_TICKS * 2;
       this.tryArrival();
     }
+  }
+
+  /**
+   * Invasões têm aviso prévio (batedores avistados), ataque anunciado com a direção e fim
+   * claro. Soldados são convocados sozinhos durante o ataque.
+   */
+  private updateRaid(): void {
+    const surfaceFoes = this.enemies.filter((e) => !e.cave).length;
+    if (!this.raid && this.tick >= this.nextRaid - RAID_WARNING_TICKS && this.tick < this.nextRaid) {
+      const side = this.rng.int(4) as 0 | 1 | 2 | 3;
+      this.raid = { phase: 'warning', side, size: raidSize(this), at: this.nextRaid };
+      this.alert('warn', `Batedores avistados no ${SIDE_NAME[side]}! Invasão em ${Math.round(RAID_WARNING_TICKS / 10)} s. Prepare as defesas.`);
+      this.log(`⚠️ Batedores avistados no ${SIDE_NAME[side]}! Uma invasão se aproxima.`, 'bad');
+    }
+    if (this.tick >= this.nextRaid) {
+      const side = this.raid?.side ?? (this.rng.int(4) as 0 | 1 | 2 | 3);
+      const n = spawnRaid(this, side, this.raid?.size ?? raidSize(this));
+      this.nextRaid = this.tick + DAY_TICKS * 3 + this.rng.int(DAY_TICKS * 2);
+      if (n > 0) {
+        this.raid = { phase: 'active', side, size: n, at: this.tick };
+        this.alert('raid', `INVASÃO pelo ${SIDE_NAME[side]}! ${n} inimigos.`);
+        if (this.speed > 1) this.speed = 1;
+        if (!this.squad.drafted && this.colonists.some((c) => c.squad)) {
+          this.squad.drafted = true;
+          this.autoDrafted = true;
+          this.squad.version++;
+          this.log('Os soldados foram convocados automaticamente.', 'info');
+        }
+      } else this.raid = null;
+    } else if (this.raid?.phase === 'active' && surfaceFoes === 0) {
+      this.raid = null;
+      this.alert('clear', 'Invasão repelida!');
+      if (this.autoDrafted) {
+        this.autoDrafted = false;
+        this.squad.drafted = false;
+        this.squad.version++;
+      }
+    }
+  }
+
+  /** Aviso para a interface (faixa, som). */
+  alert(kind: AlertMsg['kind'], text: string): void {
+    this.lastAlert = { tick: this.tick, kind, text };
   }
 
   /** Sorteia o tempo das próximas horas: chuva ajuda as plantações; neve só no inverno. */
@@ -2308,6 +2356,8 @@ export class Game {
       beds: [...this.bedOwner],
       animals: this.animals.map((a) => ({ ...a, t: 1, fx: a.x, fy: a.y })),
       weather: this.weather,
+      raid: this.raid ? { ...this.raid } : null,
+      autoDrafted: this.autoDrafted,
       chests: [...this.chests].map(([i, list]) => [i, list.map((it) => ({ ...it }))]),
       chestPreset: [...this.chestPreset],
       mineBuilt: this.mineBuilt,
@@ -2364,6 +2414,8 @@ export class Game {
     this.bedOwner = new Map(s.beds);
     this.animals = (s.animals ?? []).map((a) => ({ ...a }));
     this.weather = s.weather ?? 'clear';
+    this.raid = s.raid ? { ...s.raid } : null;
+    this.autoDrafted = s.autoDrafted ?? false;
     this.chests = new Map(s.chests.map(([i, list]) => [i, list.map((it) => ({ ...it }))]));
     this.chestPreset = new Map(s.chestPreset);
     this.mineBuilt = s.mineBuilt;
