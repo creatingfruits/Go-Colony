@@ -3653,6 +3653,18 @@ export class Game {
     this.autoDrafted = s.autoDrafted ?? false;
     this.options = sanitizeOptions(s.options);
     this.villages = structuredClone(s.villages ?? []);
+    // Saves de versões anteriores: completa os campos que as aldeias ganharam depois.
+    for (const v of this.villages) {
+      v.baseSteps ??= v.steps.length;
+      v.era ??= 0;
+      v.eraProgress ??= 0;
+      v.gold ??= 60;
+      v.caravanUntil ??= -1;
+      v.lastRaid ??= -99999;
+      v.points ??= [];
+      v.wars ??= [];
+      v.rel ??= [];
+    }
     this.gold = s.gold ?? 100;
     this.ledger = structuredClone(s.ledger ?? []);
     this.letters = structuredClone(s.letters ?? []);

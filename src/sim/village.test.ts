@@ -237,3 +237,23 @@ describe('aldeias: propriedade e interação', () => {
     for (let i = 0; i < g.villageAt.length; i++) if (g.villageAt[i] === v.id) expect(g.inVillageLand(i % g.world.width, Math.floor(i / g.world.width))).toBe(true);
   }, 200000);
 });
+
+describe('saves antigos de aldeias', () => {
+  it('campos novos são completados ao carregar', () => {
+    const g = new Game(920);
+    const snap = g.snapshot();
+    for (const v of snap.villages!) {
+      delete (v as Partial<typeof v>).era;
+      delete (v as Partial<typeof v>).baseSteps;
+      delete (v as Partial<typeof v>).gold;
+      delete (v as Partial<typeof v>).lastRaid;
+    }
+    const k = new Game(920, snap);
+    for (const v of k.villages) {
+      expect(v.era).toBe(0);
+      expect(v.baseSteps).toBe(v.steps.length);
+      expect(v.gold).toBeGreaterThan(0);
+    }
+    for (let i = 0; i < 400; i++) k.step();
+  });
+});
