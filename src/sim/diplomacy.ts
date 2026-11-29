@@ -117,6 +117,7 @@ export function buyFrom(g: Game, v: Village, item: string, qty: number): string 
   const cost = price * n;
   if (g.gold < cost) return `Faltam moedas (${cost}).`;
   g.gold -= cost;
+  v.gold += cost;
   v.stock[item] -= n;
   v.trade += cost;
   const at = dropPoint(g);
@@ -131,11 +132,13 @@ export function sellTo(g: Game, v: Village, item: string, qty: number): string {
   const block = tradeBlock(v);
   if (block) return block;
   const have = g.countItem(item);
-  const n = Math.min(qty, have);
-  if (n < 1) return 'Você não tem esse item no estoque.';
-  if (!g.consume(item, n)) return 'Não foi possível retirar do estoque.';
   const price = sellPrice(v, item);
+  const n = Math.min(qty, have, Math.floor(v.gold / price));
+  if (have < 1) return 'Você não tem esse item no estoque.';
+  if (n < 1) return 'A aldeia não tem moedas para pagar isso agora.';
+  if (!g.consume(item, n)) return 'Não foi possível retirar do estoque.';
   const gain = price * n;
+  v.gold -= gain;
   g.gold += gain;
   v.stock[item] = Math.min(400, (v.stock[item] ?? 0) + n);
   v.trade += gain;

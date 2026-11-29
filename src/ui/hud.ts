@@ -51,6 +51,9 @@ import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { cardTile, describe, inspectAt, type Card } from './inspect';
 import { floorIcon, heldIcon, itemIcon, structIcon } from './icons';
 import { infoButton, infoHtml } from './info';
+import { economyHtml, lettersHtml, sendPickHtml, villageHtml, villagesHtml } from './villages';
+import { buyFrom, declareWar, giveGift, proposeAlliance, recruitCitizen, requestAid, requestPeace, sellTo, sendCitizen, strikeVillage } from '../sim/diplomacy';
+import { answerLetter, pendingLetters } from '../sim/events';
 import { beep } from './sound';
 import { sfx, setVolume } from './audio';
 import { resetSettings, setSetting, settings, type Settings } from './settings';
@@ -70,8 +73,8 @@ interface MenuItem {
   info?: string;
 }
 
-type Tab = 'status' | 'stock' | 'units' | 'stats';
-const TAB_NAMES: Record<Tab, string> = { status: 'Status', stock: 'Estoque', units: 'Unidades', stats: 'Estatísticas' };
+type Tab = 'status' | 'stock' | 'economy' | 'units' | 'stats';
+const TAB_NAMES: Record<Tab, string> = { status: 'Status', stock: 'Estoque', economy: 'Economia', units: 'Unidades', stats: 'Estatísticas' };
 const SERIES = [
   { key: 'mood', name: 'Felicidade média', color: '#4cd964' },
   { key: 'pop', name: 'População', color: '#5ac8fa' },
@@ -220,7 +223,7 @@ export class Hud {
       const v = this.view();
       if (act === 'look' && g.raid) {
         const foe = g.enemies.find((f) => !f.cave);
-        if (g.raid.phase === 'active' && foe) this.camera.centerOn(foe.x, foe.y, v.w, v.h);
+        if ((g.raid.phase === 'active' || g.raid.village) && foe) this.camera.centerOn(foe.x, foe.y, v.w, v.h);
         else {
           const a = raidAnchor(g, g.raid.side);
           this.camera.centerOn(a.x, a.y, v.w, v.h);
@@ -230,6 +233,11 @@ export class Hud {
     $('res').addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('[data-open="visitors"]')) this.openVisitors();
       if ((e.target as HTMLElement).closest('[data-open="mine"]')) this.openMine();
+      if ((e.target as HTMLElement).closest('[data-open="letters"]')) this.openLetters();
+      if ((e.target as HTMLElement).closest('[data-open="economy"]')) {
+        this.tab = 'economy';
+        this.openColony();
+      }
     });
     $('crew').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-crew]');
@@ -300,6 +308,7 @@ export class Hud {
           sub('Construir', '🔨', 'build'),
           sub('Zonas', '🗺️', 'zones'),
           { label: 'Colônia', icon: '🏠', run: () => this.openColony() },
+          { label: 'Aldeias', icon: '🏘️', run: () => this.openVillages() },
           sub('Militares', '⚔️', 'military'),
           { label: 'Missão', icon: '🎯', run: () => this.openMission() },
         ],
@@ -632,6 +641,16 @@ export class Hud {
           this.toast('Tarefa e ordens canceladas');
         }
         break;
+      case 'villageOf':
+        if (sel.type === 'npc') {
+          const n = g.npcs.find((k) => k.id === sel.id);
+          const v = n && g.villages[n.village - 1];
+          if (v) {
+            if (!v.discovered) v.discovered = true;
+            this.openVillages(v.id);
+          }
+        }
+        break;
       case 'toggleSquad':
         if (sel.type === 'colonist') g.toggleSquadMember(sel.id);
         break;
@@ -674,6 +693,66 @@ export class Hud {
         },
       },
     );
+  }
+
+  /** Aldeias: mapa-múndi, lista, ficha (diplomacia e comércio) e envio de colonos. */
+  openVillages(startAt = 0): void {
+    const g = this.game;
+    type V = { kind: 'list' } | { kind: 'village'; id: number } | { kind: 'pick'; id: number };
+    let view: V = startAt > 0 ? { kind: 'village', id: startAt } : { kind: 'list' };
+    const go = (v: V): void => {
+      view = v;
+      $('modal-body').scrollTop = 0;
+    };
+    const vil = (d: DOMStringMap) => g.villages[Number(d.v) - 1];
+    const act = (d: DOMStringMap, fn: (v: ReturnType<typeof vil>) => string): void => {
+      const v = vil(d);
+      if (v) this.toast(fn(v));
+    };
+    this.openModal(
+      () => (view.kind === 'list' ? villagesHtml(g) : view.kind === 'village' ? villageHtml(g, view.id) : sendPickHtml(g, view.id)),
+      {
+        vopen: (d) => go({ kind: 'village', id: Number(d.v) }),
+        vlist: () => go({ kind: 'list' }),
+        vhome: () => {
+          const v = this.view();
+          this.camera.centerOn(g.colony.x, g.colony.y, v.w, v.h);
+          this.closeModal();
+        },
+        vgo: (d) => {
+          const v = vil(d);
+          if (!v) return;
+          const vw = this.view();
+          this.camera.centerOn(v.x, v.y, vw.w, vw.h);
+          this.closeModal();
+        },
+        vbuy: (d) => act(d, (v) => buyFrom(g, v, d.item!, Number(d.n))),
+        vsell: (d) => act(d, (v) => sellTo(g, v, d.item!, Number(d.n))),
+        vgift: (d) => act(d, (v) => giveGift(g, v, d.kind as 'coins' | 'wanted')),
+        vaid: (d) => act(d, (v) => requestAid(g, v)),
+        vally: (d) => act(d, (v) => proposeAlliance(g, v)),
+        vwar: (d) => act(d, (v) => declareWar(g, v)),
+        vpeace: (d) => act(d, (v) => requestPeace(g, v)),
+        vrecruit: (d) => act(d, (v) => recruitCitizen(g, v)),
+        vstrike: (d) => act(d, (v) => strikeVillage(g, v)),
+        vsendpick: (d) => go({ kind: 'pick', id: Number(d.v) }),
+        vsend: (d) => {
+          const v = vil(d);
+          if (!v) return;
+          this.toast(sendCitizen(g, v, Number(d.id)));
+          go({ kind: 'village', id: v.id });
+        },
+      },
+    );
+  }
+
+  /** Cartas das aldeias (ultimatos, propostas, convites, pedidos de ajuda...). */
+  openLetters(): void {
+    const g = this.game;
+    for (const l of pendingLetters(g)) l.read = true;
+    this.openModal(() => lettersHtml(g), {
+      lans: (d) => this.toast(answerLetter(g, Number(d.id), d.opt!)),
+    });
   }
 
   /** Há um menu aberto? (usado pela opção de pausar com menus.) */
@@ -1004,6 +1083,8 @@ export class Hud {
         (groups || '<p class="hint">Nada em estoque.</p>') +
         `<div class="sec">Baús</div>${chests || '<p class="hint">Construa baús (Construir → Móveis) perto de uma zona de estoque para guardar muito mais. Em um quarto, viram o armário pessoal do colono.</p>'}` +
         '<p class="hint">Conta itens soltos, em zonas de estoque e em baús de estoque. Baús pessoais não entram na conta.</p>';
+    } else if (this.tab === 'economy') {
+      body = economyHtml(g);
     } else if (this.tab === 'units') {
       body = `<div class="units">${g.colonists
         .map(
@@ -1359,7 +1440,7 @@ export class Hud {
     this.openModal(
       () => `<h2>Como jogar</h2><ol class="help">
         <li><b>Arraste</b> o mapa com um dedo; use <b>pinça</b> para zoom. Com uma ferramenta ativa, use <b>dois dedos</b> para mover a câmera.</li>
-        <li><b>Zonas → Estoque</b> guarda recursos; <b>Zonas → Fazenda</b> planta (13 culturas, só na primavera/verão); <b>Floresta</b> replanta árvores.</li><li><b>Construir → Mina</b> abre o subsolo: cavernas, minérios, cristais e monstros. Use o botão ⬇️/⬆️ para alternar a visão.</li>
+        <li><b>Zonas → Estoque</b> guarda recursos; <b>Zonas → Fazenda</b> planta (13 culturas, só na primavera/verão); <b>Floresta</b> replanta árvores.</li><li><b>Aldeias (🏘️ no menu)</b>: o mapa é grande e tem aldeias de várias culturas que crescem sozinhas. Explore para descobri-las, negocie, faça amizade, responda às cartas (✉️) e prepare defesas: aldeias hostis podem cercar a colônia e exigir tributo.</li><li><b>Construir → Mina</b> abre o subsolo: cavernas, minérios, cristais e monstros. Use o botão ⬇️/⬆️ para alternar a visão.</li>
         <li><b>Pedidos</b>: cortar, minerar e pescar. Pedras com pontos laranja dão ferro; pretos, carvão.</li>
         <li><b>Construir</b>: paredes, pisos, móveis, decoração e <b>bancadas</b>. Colonos levam os materiais até a obra.</li>
         <li><b>Toque numa bancada → Produção</b> para pedir itens: ferramentas, armas, armaduras, roupas, comidas, café, cerveja…</li>
@@ -1490,7 +1571,9 @@ export class Hud {
       chip(itemIcon('plank'), counts.plank ?? 0, '', 'Tábuas', 'item:plank') +
       chip(itemIcon('bread'), food, lowFood ? 'low' : '', lowFood ? 'Pouca comida!' : 'Comida', 'item:bread') +
       chip(itemIcon('ingot'), counts.ingot ?? 0, 'goal', `Missão: ${g.mission.target} lingotes`, 'item:ingot') +
+      `<button class="rc" data-open="economy" title="Moedas">🪙 ${g.gold}</button>` +
       `<span class="rc">👥 ${g.colonists.length}</span>` +
+      (pendingLetters(g).length > 0 ? `<button class="rc visitor" data-open="letters">✉️ ${pendingLetters(g).length} carta(s)</button>` : '') +
       (g.expedition() ? `<button class="rc exp" data-open="mine">🧭 ${EXP_STATE[g.expedition()!.state]}</button>` : '') +
       (g.offers.length > 0 ? `<button class="rc visitor" data-open="visitors">👤 ${g.offers.length} viajante(s)</button>` : '');
     if (html !== this.resHtml) {

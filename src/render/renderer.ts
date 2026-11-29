@@ -54,6 +54,7 @@ import { Effects } from './effects';
 export type Selection =
   | { type: 'colonist'; id: number }
   | { type: 'enemy'; id: number }
+  | { type: 'npc'; id: number }
   | { type: 'animal'; id: number }
   | { type: 'tile'; idx: number };
 
@@ -521,6 +522,13 @@ export class Renderer {
       ctx.strokeRect(rx * TILE, ry * TILE, rw * TILE, rh * TILE);
       ctx.setLineDash([]);
       notes.push([`${rw}×${rh}`, (rx + rw / 2) * TILE, ry * TILE - 2]);
+    }
+
+    // Nomes das aldeias descobertas.
+    for (const v of game.villages) {
+      if (!v.discovered || cave) continue;
+      if (v.x < x0 - 10 || v.x > x1 + 10 || v.y < y0 - 10 || v.y > y1 + 10) continue;
+      notes.push([`${CULTURES[v.culture].icon} ${v.name}`, v.x * TILE + 8, (v.y - 5) * TILE]);
     }
 
     // ----- espaço de tela
@@ -1034,7 +1042,7 @@ export class Renderer {
     const m = 30 * this.dpr;
     const pulse = 0.65 + 0.35 * Math.sin(T * 7);
     const points: Array<[number, number, string, number]> = [];
-    if (game.raid.phase === 'warning') {
+    if (game.raid.phase === 'warning' && !game.raid.village) {
       const s = game.raid.side;
       const a = raidAnchor(game, s);
       const wx = a.x * TILE + 8;

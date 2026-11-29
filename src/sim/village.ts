@@ -33,6 +33,9 @@ export interface Village {
   prosperity: number;
   /** Moedas da aldeia. */
   gold: number;
+  /** Era: depois de construir tudo, a aldeia continua amadurecendo (mais produção, população e equipamento). */
+  era: number;
+  eraProgress: number;
   /** Fim da visita da última caravana (preços melhores enquanto dura). */
   caravanUntil: number;
   /** Relação com o jogador (−100..100). */
@@ -465,6 +468,8 @@ export function createVillages(g: Game, count = MAX_VILLAGES): void {
       stock: {},
       prosperity: 1,
       gold: 60 + rng.int(80),
+      era: 0,
+      eraProgress: 0,
       caravanUntil: -1,
       relation: Math.round(def.startRelation[0] + rng.next() * (def.startRelation[1] - def.startRelation[0])),
       war: false,
@@ -562,15 +567,8 @@ const stepCost = (built: number): number => 2200 + 160 * built;
 const maxTier = (v: Village): number => {
   const lvl = villageLevel(v);
   const bonus = v.culture === 'military' || v.culture === 'mining' ? 1 : 0;
-  return Math.min(3, (lvl >= 5 ? 3 : lvl >= 4 ? 2 : lvl >= 2 ? 1 : 0) + (lvl >= 3 ? bonus : 0));
+  return Math.min(3, (lvl >= 5 ? 2 : lvl >= 4 ? 1 : lvl >= 2 ? 1 : 0) + (lvl >= 3 ? bonus : 0) + (v.era >= 2 ? 1 : 0));
 };
-
-const TIER_ITEM: Array<[string, number]> = [
-  ['', 0],
-  ['leather', 1.2],
-  ['ingot', 1.6],
-  ['steel', 1.6],
-];
 
 export function economyTick(g: Game, v: Village): void {
   const def = CULTURES[v.culture];
@@ -579,7 +577,7 @@ export function economyTick(g: Game, v: Village): void {
   // Produção
   for (const [item, perDay] of Object.entries(def.production)) {
     if (item === 'steel' && lvl < 3) continue;
-    const add = perDay * frac * (v.pop / 12) * (1 + lvl * 0.15) * v.prosperity;
+    const add = perDay * 0.6 * frac * (v.pop / 12) * (1 + lvl * 0.15 + v.era * 0.1) * v.prosperity;
     v.stock[item] = Math.min(400, (v.stock[item] ?? 0) + add);
   }
   // Campos colhidos entregam comida
@@ -596,6 +594,10 @@ export function economyTick(g: Game, v: Village): void {
       }
     }
   }
+  // Subsistência: hortas, coleta e caça mantêm o povo (agrícolas têm excedente; mineradoras e militares dependem mais de comércio).
+  const SELF: Record<Culture, number> = { military: 0.85, trade: 0.9, farming: 1.7, arcane: 0.95, mining: 0.85, hunters: 1.05 };
+  const staple = v.culture === 'hunters' ? 'meat' : 'potato';
+  v.stock[staple] = Math.min(400, (v.stock[staple] ?? 0) + (v.pop * 0.9 * frac * SELF[v.culture] * v.prosperity) / Math.max(0.4, (ITEMS[staple].food ?? 20) / 25));
   // Consumo de comida (come primeiro o que vale menos)
   let need = v.pop * 0.9 * frac;
   for (const t of FOOD_ITEMS) {
@@ -609,20 +611,36 @@ export function economyTick(g: Game, v: Village): void {
   const hungry = need > 0.25;
   v.prosperity = Math.max(0.55, Math.min(1.4, v.prosperity + (hungry ? -0.04 : 0.012)));
   // População
-  const cap = 6 + v.houses * 4 + v.steps.slice(0, v.built).filter((s) => s === 'camp').length * 3;
+  const cap = 6 + v.houses * 4 + v.era * 3 + v.steps.slice(0, v.built).filter((s) => s === 'camp').length * 3;
   if (hungry && g.vrng.next() < 0.3) v.pop = Math.max(4, v.pop - 1);
   else if (!hungry && v.pop < cap && g.vrng.next() < 0.35) v.pop++;
-  // Equipamento: sobe de nível quando o estoque permite
+  // Equipamento: sobe de nível com os insumos do estoque ou, se faltarem, comprando com moedas.
   const next = v.tier + 1;
   if (next <= maxTier(v)) {
-    const [item, perGuard] = TIER_ITEM[next];
-    const cost = Math.ceil(v.guards * perGuard);
+    const per = [0, 1.2, 1.6, 1.6][next];
+    const item = ['', 'leather', 'ingot', 'steel'][next];
+    const cost = Math.ceil(v.guards * per);
+    const goldCost = v.guards * [0, 8, 14, 24][next];
     if ((v.stock[item] ?? 0) >= cost) {
       v.stock[item] -= cost;
       v.tier = next;
+    } else if (v.gold >= goldCost) {
+      v.gold -= goldCost;
+      v.tier = next;
     }
   }
-  v.gold += Math.round(v.pop * 0.12 * v.prosperity * (1 + lvl * 0.1));
+  // Consumo interno: tudo que a aldeia guarda vai sendo usado, vendido ou estragando (evita estoques infinitos).
+  for (const k of Object.keys(v.stock)) v.stock[k] *= 0.97;
+  // Depois de construir tudo, a aldeia amadurece por eras.
+  if (v.built >= v.steps.length && v.era < 6) {
+    v.eraProgress += ECON_TICKS * def.growth * v.prosperity;
+    if (v.eraProgress >= DAY_TICKS * 4) {
+      v.eraProgress = 0;
+      v.era++;
+      if (v.discovered) g.log(`${def.icon} ${v.name} prosperou: agora é uma aldeia de ${['', 'segunda', 'terceira', 'quarta', 'quinta', 'sexta', 'sétima'][v.era]} era.`, 'info');
+    }
+  }
+  v.gold = Math.max(0, v.gold + Math.round(v.pop * 0.12 * v.prosperity * (1 + lvl * 0.1) - v.guards * 0.2));
   // Recursos nunca ficam negativos
   for (const k of Object.keys(v.stock)) if (v.stock[k] < 0.001) v.stock[k] = 0;
   refreshCounts(v);

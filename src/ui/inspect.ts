@@ -25,6 +25,8 @@ import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { SEAT_BONUS } from '../sim/game';
 import { CHAIR_ID, BALLISTA_ID, BOARD_ID, GATES, POST_ID, SPIKES_ID, TOWER_ID } from '../data/structs';
 import { Tile } from '../sim/world';
+import { CULTURES, STANCE_ICON, STANCE_NAME } from '../data/villages';
+import { stanceOf } from '../sim/village';
 import { TRAIT_INFO, traitOf } from '../data/traits';
 
 export interface CardAction {
@@ -64,6 +66,14 @@ export function inspectAt(game: Game, tx: number, ty: number): Selection | null 
     if (d < bestD) {
       bestD = d;
       best = { type: 'enemy', id: e.id };
+    }
+  }
+  for (const n of game.npcs) {
+    if (!game.activeVillages.has(n.village)) continue;
+    const d = manhattan(n.x, n.y, tx, ty);
+    if (d < bestD) {
+      bestD = d;
+      best = { type: 'npc', id: n.id };
     }
   }
   for (const a of game.animals) {
@@ -366,6 +376,22 @@ function tileCard(game: Game, idx: number): Card {
 }
 
 export function describe(game: Game, sel: Selection): Card | null {
+  if (sel.type === 'npc') {
+    const n = game.npcs.find((k) => k.id === sel.id);
+    const v = n && game.villages[n.village - 1];
+    if (!n || !v) return null;
+    const c = CULTURES[v.culture];
+    const st = stanceOf(v);
+    const kind = { villager: 'Aldeão', guard: c.guardRole === 'mage' ? 'Guarda mago' : c.guardRole === 'hunter' ? 'Guarda caçador' : 'Guarda', merchant: 'Mercador', scout: 'Batedor', envoy: 'Mensageiro', soldier: 'Soldado' }[n.kind];
+    const lines: Array<[string, string]> = [
+      ['Aldeia', `${c.icon} ${v.name}`],
+      ['Cultura', c.name],
+      ['Postura', `${STANCE_ICON[st]} ${STANCE_NAME[st]} (relação ${Math.round(v.relation)})`],
+    ];
+    if (n.mission) lines.push(['Missão', { letter: 'Entregando uma carta', trade: 'Comerciando', scout: 'Observando a colônia', gift: 'Trazendo um presente', visit: 'Visitando', leave: 'Voltando para casa' }[n.mission.type]]);
+    else if (n.act) lines.push(['Fazendo', { bend: 'Cuidando da lavoura', stoke: 'Trabalhando o metal', saw: 'Serrando', stir: 'Cozinhando', weave: 'Tecendo', scrape: 'Curtindo couro', crank: 'Moendo grãos', meditate: 'Estudando', talk: 'Conversando', carry: 'Carregando', observe: 'Observando' }[n.act] ?? 'Trabalhando']);
+    return { title: kind, icon: c.icon, lines, actions: [{ label: '🏘️ Ver aldeia', act: 'villageOf' }] };
+  }
   if (sel.type === 'colonist') {
     const c = game.colonists.find((k) => k.id === sel.id);
     return c ? colonistCard(game, c) : null;
