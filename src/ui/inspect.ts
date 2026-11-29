@@ -20,7 +20,8 @@ import { CHOP_WORK, MINE_WORK, skillLevel, taskLabel, type Colonist, type Game }
 import { carryBonus } from '../sim/gear';
 import { efficiency } from '../sim/needs';
 import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
-import { BALLISTA_ID, BOARD_ID, GATES, POST_ID, SPIKES_ID, TOWER_ID } from '../data/structs';
+import { SEAT_BONUS } from '../sim/game';
+import { CHAIR_ID, BALLISTA_ID, BOARD_ID, GATES, POST_ID, SPIKES_ID, TOWER_ID } from '../data/structs';
 import { Tile } from '../sim/world';
 
 export interface CardAction {
@@ -213,6 +214,19 @@ function tileCard(game: Game, idx: number): Card {
       lines.push(['Dono', boc ? boc.name : 'livre']);
       if (boc) actions.push({ label: '🔓 Liberar cama', act: 'releaseBed', danger: true });
       else if (game.colonists.length) actions.push({ label: '🛏️ Atribuir a…', act: 'assignBed' });
+    }
+    if (def.station) {
+      const w2 = game.world;
+      const foot = new Set(w2.footprint(idx));
+      let chair = false;
+      for (const t of foot) {
+        const fx = t % w2.width;
+        const fy = Math.floor(t / w2.width);
+        for (const [x, y] of [[fx + 1, fy], [fx - 1, fy], [fx, fy + 1], [fx, fy - 1]]) {
+          if (w2.inBounds(x, y) && w2.structure[w2.index(x, y)] === CHAIR_ID && !foot.has(w2.index(x, y))) chair = true;
+        }
+      }
+      lines.push(['Cadeira', chair ? `sim (+${Math.round((SEAT_BONUS - 1) * 100)}% de velocidade)` : `nenhuma: coloque uma na frente (+${Math.round((SEAT_BONUS - 1) * 100)}%)`]);
     }
     if (struct === TOWER_ID || struct === POST_ID) {
       const guard = game.colonists.find((k) => k.post === idx);

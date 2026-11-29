@@ -82,6 +82,14 @@ async function boot(): Promise<void> {
   if (first) camera.centerOn(first.x, first.y, renderer.viewW, renderer.viewH);
 
   document.addEventListener('pointerdown', () => unlockSound(), { once: true });
+  // Atalhos (desktop): espaço pausa, 1/2/3 escolhem a velocidade (1x, 2x, 4x).
+  window.addEventListener('keydown', (e) => {
+    if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+    if (e.code === 'Space') {
+      game.speed = game.speed === 0 ? 1 : 0;
+      e.preventDefault();
+    } else if (e.key >= '1' && e.key <= '3') game.speed = Number(e.key);
+  });
   window.addEventListener('resize', () => renderer.resize());
   window.addEventListener('orientationchange', () => renderer.resize());
   setInterval(() => void save(), 20000);

@@ -36,6 +36,8 @@ Adicione `?debug=1` à URL para ver FPS e usar `window.__colony`; `?seed=123` mu
 - **Militares**: alerta, postura (segurar/defender/perseguir), ponto de encontro removível, ronda com pontos próprios, patrulha de soldados ociosos e postos individuais.
 - **Bolsas de carga** (couro, mochila, explorador): mais itens por viagem, exigem nível de Organização e ocupam o lugar da armadura.
 - **Novos colonos**: atratividade da colônia, viajantes e refugiados que pedem abrigo e Quadro de recrutamento com campanhas por função.
+- **Velocidades 1x/2x/4x** (1x = 30 ticks por segundo), plantações lentas (planeje áreas grandes), invasões espaçadas com 2 minutos de aviso, prioridades de trabalho que valem na hora e obras que tiram itens do caminho.
+- **Móveis grandes**: camas (1×2), mesas, bancadas e estantes (2×1), moinho e fonte (2×2). Uma cadeira na frente da bancada dá +30% de velocidade. Ferramenta Demolir por área.
 - **Animações por atividade**: carregar nos braços, mexer panela, serrar, tecer, forjar, plantar, comer, conversar.
 - Salvamento automático em IndexedDB (versão 5; saves de versões anteriores não são compatíveis).
 

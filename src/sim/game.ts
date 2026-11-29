@@ -642,6 +642,26 @@ export class Game {
     return true;
   }
 
+  /** Demole todas as estruturas e pisos do retângulo (devolve o material). Devolve quantas peças. */
+  demolishRect(rect: Rect): number {
+    const r = this.normalize(rect);
+    const w = this.world;
+    let n = 0;
+    const done = new Set<number>();
+    for (let y = r.y0; y <= r.y1; y++) {
+      for (let x = r.x0; x <= r.x1; x++) {
+        const i = w.index(x, y);
+        if (w.structure[i]) {
+          const a = w.anchorOf(i);
+          if (done.has(a)) continue;
+          done.add(a);
+          if (this.demolish(a)) n++;
+        } else if (w.floor[i] && this.removeFloor(i)) n++;
+      }
+    }
+    return n;
+  }
+
   removeFloor(i: number): boolean {
     const w = this.world;
     const f = w.floor[i];

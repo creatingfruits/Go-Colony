@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ITEMS, RECIPES, STATION_IDS, STATION_WORK, STRUCTS } from '../data/defs';
-import { DAY_TICKS, Game, formatDate, hourOf } from './game';
+import { CROPS, ITEMS, RECIPES, STATION_IDS, STATION_WORK, STRUCTS } from '../data/defs';
+import { DAY_TICKS, Game, formatDate, hourOf, ticksPerSecond } from './game';
 import { damageColonist, damageStruct, killEnemy } from './combat';
 import { commandOptions } from './commands';
 import { efficiency, moodFactors } from './needs';
@@ -2329,5 +2329,60 @@ describe('móveis grandes, obras sobre itens e cadeira na bancada', () => {
     const plain = craftTicks(false);
     const seated = craftTicks(true);
     expect(seated).toBeLessThan(plain);
+  });
+});
+
+describe('velocidade e ferramentas novas', () => {
+  it('1x, 2x e 4x: ritmo-base de 30 ticks por segundo', () => {
+    expect(ticksPerSecond(1)).toBe(30);
+    expect(ticksPerSecond(2)).toBe(60);
+    expect(ticksPerSecond(3)).toBe(120);
+    expect(ticksPerSecond(0)).toBe(30); // pausado: estimativas usam 1x
+  });
+
+  it('demolir uma área remove estruturas e pisos e devolve o material', () => {
+    const g = new Game(920);
+    const w = g.world;
+    const { cx, cy } = center(g);
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const i = w.index(cx + dx, cy + dy);
+      w.tiles[i] = Tile.Grass;
+      w.trees[i] = 0;
+      w.structure[i] = 0;
+      w.anchor[i] = 0;
+      w.floor[i] = 0;
+    }
+    g.items.clear();
+    w.structure[w.index(cx, cy)] = S('wall_wood');
+    w.structure[w.index(cx + 1, cy)] = S('wall_wood');
+    w.floor[w.index(cx + 2, cy)] = 1;
+    const a = w.index(cx, cy + 2);
+    for (const t of [a, a + 1]) {
+      w.structure[t] = S('workbench');
+      w.anchor[t] = a + 1;
+    }
+    expect(g.demolishRect({ x0: cx, y0: cy, x1: cx + 2, y1: cy + 2 })).toBe(4);
+    expect(w.structure[w.index(cx, cy)]).toBe(0);
+    expect(w.floor[w.index(cx + 2, cy)]).toBe(0);
+    expect(w.structure[a]).toBe(0);
+    expect(w.structure[a + 1]).toBe(0);
+    expect([...g.items.values()].some((it) => it.type === 'wood')).toBe(true);
+  });
+
+  it('o aviso de invasão dá bastante tempo e a primeira invasão demora', () => {
+    const g = new Game(920);
+    expect(g.nextRaid).toBeGreaterThanOrEqual(2400 * 9);
+    g.nextRaid = 2400 * 9;
+    run(g, 2400 * 9 - 3700); // ainda fora da janela de aviso (3600 ticks)
+    expect(g.raid).toBeNull();
+    run(g, 200);
+    expect(g.raid?.phase).toBe('warning');
+    // 3600 ticks de aviso: 2 minutos no 1x (30 ticks/s).
+    expect((g.raid!.at - g.tick) / ticksPerSecond(1)).toBeGreaterThan(100);
+  });
+
+  it('plantações crescem devagar: uma cenoura leva mais de um dia e rende menos', () => {
+    expect(CROPS[1].grow).toBeGreaterThan(2400 * 3);
+    for (const k of [1, 2, 3, 4, 5]) expect(CROPS[k].yield).toBeLessThanOrEqual(3);
   });
 });

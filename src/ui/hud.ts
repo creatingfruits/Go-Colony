@@ -282,6 +282,7 @@ export class Hud {
           this.tool('Minerar', '⛏️', { kind: 'mine' }, 'pedra e minérios', heldIcon('pickaxe')),
           this.tool('Pescar', '🎣', { kind: 'fish' }, 'margem da água', heldIcon('rod')),
           this.tool('Caçar', '🏹', { kind: 'hunt' }, 'animais selvagens', heldIcon('bow', '#a8743c')),
+          this.tool('Demolir', '💥', { kind: 'demolish' }, 'estruturas da área'),
           this.tool('Cancelar', '❌', { kind: 'cancel' }, 'ordens e obras'),
         ],
       },
@@ -1102,7 +1103,7 @@ export class Hud {
     this.openModal(
       () => `<h2>Como jogar</h2><ol class="help">
         <li><b>Arraste</b> o mapa com um dedo; use <b>pinça</b> para zoom. Com uma ferramenta ativa, use <b>dois dedos</b> para mover a câmera.</li>
-        <li><b>Zonas → Estoque</b> guarda recursos; <b>Zonas → Fazenda</b> planta (10 culturas, só na primavera/verão); <b>Floresta</b> replanta árvores.</li><li><b>Construir → Mina</b> abre o subsolo: cavernas, minérios, cristais e monstros. Use o botão ⬇️/⬆️ para alternar a visão.</li>
+        <li><b>Zonas → Estoque</b> guarda recursos; <b>Zonas → Fazenda</b> planta (13 culturas, só na primavera/verão); <b>Floresta</b> replanta árvores.</li><li><b>Construir → Mina</b> abre o subsolo: cavernas, minérios, cristais e monstros. Use o botão ⬇️/⬆️ para alternar a visão.</li>
         <li><b>Pedidos</b>: cortar, minerar e pescar. Pedras com pontos laranja dão ferro; pretos, carvão.</li>
         <li><b>Construir</b>: paredes, pisos, móveis, decoração e <b>bancadas</b>. Colonos levam os materiais até a obra.</li>
         <li><b>Toque numa bancada → Produção</b> para pedir itens: ferramentas, armas, armaduras, roupas, comidas, café, cerveja…</li>
@@ -1110,7 +1111,11 @@ export class Hud {
         <li><b>Toque num colono</b>: ⚙️ Funções define o que cada um faz; 🎯 Comandar manda fazer algo específico.</li>
         <li>O colono só dorme quando a energia zera, e só acorda cheio. <b>Café</b> recupera energia sem dormir.</li>
         <li>Fome, energia, humor e ferimentos mudam o desempenho. Equipamentos aceleram o trabalho e se desgastam.</li>
-        <li>Invasores atacam (e quebram paredes). Use <b>Militares</b> e equipe seus soldados.</li></ol>`,
+        <li><b>Velocidade</b>: 1x, 2x e 4x (no PC: espaço pausa; teclas 1–3). Camas, mesas e bancadas ocupam mais de um tile: toque no canto superior esquerdo.</li>
+        <li>Coloque uma <b>cadeira</b> na frente de uma bancada: o colono senta e produz 30% mais rápido. Itens no chão não impedem obras: o colono os tira da frente.</li>
+        <li>Prioridade 1 vale na hora: quem está num trabalho menos importante troca quando surge um mais importante (ordens diretas nunca são trocadas).</li>
+        <li>Plantações demoram dias para crescer: faça áreas grandes e escalone o plantio.</li>
+        <li>Invasores atacam (e quebram paredes). Há aviso com bastante tempo antes do ataque. Use <b>Militares</b>, <b>Construir → Defesa</b> (muralhas, portões, torres, balistas) e <b>Atrair gente</b> para trazer mais colonos.</li></ol>`,
     );
   }
 

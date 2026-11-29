@@ -6,7 +6,7 @@ import { isPlantingSeason, type Game, type Rect } from '../sim/game';
 export type { Selection };
 
 export type Tool =
-  | { kind: 'chop' | 'mine' | 'fish' | 'hunt' | 'cancel' | 'rally' | 'patrol' }
+  | { kind: 'chop' | 'mine' | 'fish' | 'hunt' | 'cancel' | 'rally' | 'patrol' | 'demolish' }
   | { kind: 'zone'; what: 'stock' | 'farm' | 'forest' | 'erase'; crop: number }
   | { kind: 'build'; struct: number };
 
@@ -36,6 +36,8 @@ export function toolLabel(t: Tool): string {
       return 'Pescar na água';
     case 'hunt':
       return 'Caçar animais';
+    case 'demolish':
+      return 'Demolir estruturas';
     case 'cancel':
       return 'Cancelar ordens e projetos';
     case 'rally':
@@ -66,6 +68,10 @@ export function applyTool(game: Game, tool: Tool, rect: Rect): string {
     case 'fish': {
       const n = game.designate('fish', rect);
       return n ? `${n} ponto(s) de pesca marcado(s)` : 'Marque água com margem acessível';
+    }
+    case 'demolish': {
+      const n = game.demolishRect(rect);
+      return n ? `${n} peça(s) demolida(s). Materiais devolvidos.` : 'Nada para demolir na área';
     }
     case 'hunt': {
       const n = game.hunt(rect, true);
