@@ -343,7 +343,7 @@ export class Hud {
         items: [
           back('main'),
           ...STOCK_PRESETS.map((p, k) =>
-            this.tool(k === 0 ? 'Estoque' : `Estoque: ${p.name}`, p.icon, { kind: 'zone', what: 'stock', crop: k }, k === 0 ? 'guarda tudo' : 'só esta categoria'),
+            this.tool(k === 0 ? 'Estoque' : `Estoque: ${p.name}`, p.icon, { kind: 'zone', what: 'stock', crop: k }, k === 0 ? 'guarda tudo (vale por cima de baús)' : 'só esta categoria'),
           ),
           this.tool('Floresta', '🌲', { kind: 'zone', what: 'forest', crop: 11 }, 'replantar árvores'),
           {
@@ -709,7 +709,7 @@ export class Hud {
       const list = g.chests.get(idx) ?? [];
       const owner = g.chestOwner(idx);
       const oc = owner >= 0 ? g.colonists.find((k) => k.id === owner) : undefined;
-      const kind = owner >= 0 ? `Armário pessoal de ${oc?.name ?? '—'}: guarda comida, café e equipamentos que ${oc ? 'ele(a)' : 'o dono'} usa. Outros colonos não mexem.` : g.cache.store.includes(idx) ? 'Baú de estoque: colonos guardam aqui os itens soltos da zona de estoque.' : 'Baú avulso: coloque-o até 2 tiles de uma zona de estoque para os colonos o encherem.';
+      const kind = owner >= 0 ? `Armário pessoal de ${oc?.name ?? '—'}: guarda comida, café e equipamentos que ${oc ? 'ele(a)' : 'o dono'} usa. Outros colonos não mexem.` : g.cache.store.includes(idx) ? (g.world.zone[idx] === 1 ? 'Baú de estoque vinculado à zona (pintada por cima dele): colonos guardam aqui os itens e ele segue o filtro da zona.' : 'Baú de estoque: colonos guardam aqui os itens soltos da zona de estoque.') : 'Baú avulso: pinte uma zona de Estoque por cima dele (ou perto, até 2 tiles) para os colonos o encherem.';
       const preset = g.chestPreset.get(idx) ?? 0;
       const chips =
         owner >= 0
@@ -726,7 +726,7 @@ export class Hud {
       return `<h2>Baú <small>${list.length}/${CHEST_SLOTS} pilhas</small></h2>${bar((list.length / CHEST_SLOTS) * 100, list.length >= CHEST_SLOTS ? '#e44' : '#6fb7ff')}
         <p class="hint">${kind}</p>${chips}
         <div class="sec">Conteúdo</div>${rows || '<p class="hint">Vazio.</p>'}
-        ${list.length ? '<button class="big danger" data-act="cclear">Esvaziar no chão</button>' : ''}`;
+        <div class="grid3" style="margin-top:8px">${list.length > 1 ? '<button class="big" data-act="csort">🗂️ Organizar</button>' : ''}${list.length ? '<button class="big danger" data-act="cclear">Esvaziar no chão</button>' : ''}</div>`;
     };
     const spill = (k: number | null): void => {
       const list = g.chests.get(idx);
@@ -740,7 +740,14 @@ export class Hud {
       }
     };
     this.openModal(render, {
-      cpreset: (d) => g.chestPreset.set(idx, Number(d.k)),
+      cpreset: (d) => {
+        g.chestPreset.set(idx, Number(d.k));
+        if (g.world.zone[idx] === 1) g.world.zoneCrop[idx] = Number(d.k); // zona e baú andam juntos
+      },
+      csort: () => {
+        g.sortChest(idx);
+        this.toast('Baú organizado');
+      },
       cdrop: (d) => spill(Number(d.k)),
       cclear: () => spill(null),
     });
@@ -990,7 +997,10 @@ export class Hud {
           return `<button class="chestrow" data-act="chest" data-idx="${i}"><span><img class="ii" src="${structIcon(g.world.structure[i])}" alt="" />Baú (${i % w.width}, ${Math.floor(i / w.width)}) · ${who}</span><b>${used}/${CHEST_SLOTS}</b></button>`;
         })
         .join('');
+      const sum = g.storageSummary();
+      const summary = `<div class="grid3"><div class="stat"><span>🧰 Baús de estoque</span><b>${sum.chests}</b></div><div class="stat"><span>Pilhas nos baús</span><b>${sum.used}/${sum.capacity}</b></div><div class="stat"><span>Tiles livres na zona</span><b>${sum.zoneFree}/${sum.zoneTiles}</b></div><div class="stat"><span>Itens soltos fora da zona</span><b class="${sum.loose > 12 ? 'lack' : ''}">${sum.loose}</b></div></div>`;
       body =
+        summary +
         (groups || '<p class="hint">Nada em estoque.</p>') +
         `<div class="sec">Baús</div>${chests || '<p class="hint">Construa baús (Construir → Móveis) perto de uma zona de estoque para guardar muito mais. Em um quarto, viram o armário pessoal do colono.</p>'}` +
         '<p class="hint">Conta itens soltos, em zonas de estoque e em baús de estoque. Baús pessoais não entram na conta.</p>';

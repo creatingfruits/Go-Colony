@@ -532,6 +532,39 @@ export class Game {
     return { count, ...(it.dur !== undefined ? { dur: it.dur } : {}) };
   }
 
+  /** Junta pilhas parciais e ordena o baú por categoria e nome. */
+  sortChest(i: number): void {
+    const list = this.chests.get(i);
+    if (!list || list.length < 2) return;
+    const merged: Item[] = [];
+    for (const it of list) {
+      const same = isGear(it.type) ? undefined : merged.find((m) => m.type === it.type && m.count < stackMax(it.type));
+      if (!same) {
+        merged.push({ ...it });
+        continue;
+      }
+      const room = stackMax(it.type) - same.count;
+      const move = Math.min(room, it.count);
+      same.count += move;
+      if (it.count > move) merged.push({ ...it, count: it.count - move });
+    }
+    const order = ['food', 'drink', 'medical', 'resource', 'material', 'ammo', 'tool', 'weapon', 'armor', 'clothes'];
+    merged.sort((a, b) => order.indexOf(ITEMS[a.type].cat) - order.indexOf(ITEMS[b.type].cat) || ITEMS[a.type].name.localeCompare(ITEMS[b.type].name) || b.count - a.count);
+    this.chests.set(i, merged);
+  }
+
+  /** Resumo do armazenamento: baús de estoque (pilhas usadas/total) e tiles de zona livres. */
+  storageSummary(): { chests: number; used: number; capacity: number; zoneTiles: number; zoneFree: number; loose: number } {
+    let used = 0;
+    for (const i of this.cache.store) used += this.chests.get(i)?.length ?? 0;
+    let zoneFree = 0;
+    const w = this.world;
+    for (const i of this.cache.stock) if (w.structure[i] !== CHEST_ID && !this.items.has(i)) zoneFree++;
+    let loose = 0;
+    for (const [i] of this.items) if (w.zone[i] !== 1) loose++;
+    return { chests: this.cache.store.length, used, capacity: this.cache.store.length * CHEST_SLOTS, zoneTiles: this.cache.stock.length, zoneFree, loose };
+  }
+
   /** Esvazia o baú no chão (ao ser demolido ou destruído). */
   spillChest(i: number): void {
     const list = this.chests.get(i);
@@ -747,12 +780,15 @@ export class Game {
           w.growth[i] = 0;
           continue;
         }
-        if (t === Tile.Water || t === Tile.Shallow || t === Tile.Stone || w.trees[i] || w.structure[i]) continue;
+        // Estoque pode ser pintado por cima de baús: eles se vinculam à zona sozinhos.
+        const chestHere = what === 'stock' && w.structure[i] === CHEST_ID && this.roomOwner[i] < 0;
+        if (t === Tile.Water || t === Tile.Shallow || t === Tile.Stone || w.trees[i] || (w.structure[i] && !chestHere)) continue;
         if (what !== 'stock' && (t === Tile.Sand || t === Tile.Cave)) continue; // só solo fértil
         if (what === 'forest') crop = FOREST_CROP;
         if (what === 'stock') {
           w.zone[i] = 1;
           w.zoneCrop[i] = crop; // filtro de categoria do estoque (0 = tudo)
+          if (chestHere) this.chestPreset.set(i, crop); // o baú segue o filtro da zona
           w.crop[i] = 0;
           w.growth[i] = 0;
           n++;
@@ -1723,9 +1759,9 @@ export class Game {
       }
       const x = i % w.width;
       const y = Math.floor(i / w.width);
-      let near = false;
+      let near = w.zone[i] === 1; // sobre a zona: vinculado direto
       for (let dy = -CHEST_STOCK_RADIUS; dy <= CHEST_STOCK_RADIUS && !near; dy++) {
-        for (let dx = -CHEST_STOCK_RADIUS; dx <= CHEST_STOCK_RADIUS; dx++) {
+        for (let dx = -CHEST_STOCK_RADIUS; dx <= CHEST_STOCK_RADIUS && !near; dx++) {
           if (w.inBounds(x + dx, y + dy) && w.zone[w.index(x + dx, y + dy)] === 1) {
             near = true;
             break;

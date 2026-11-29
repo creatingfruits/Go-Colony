@@ -420,6 +420,12 @@ export class Renderer {
           }
         }
 
+        // Baú: quantas pilhas ocupa (vermelho quando cheio).
+        const chestList = world.structure[i] ? game.chests.get(i) : undefined;
+        if (chestList && chestList.length > 0 && game.cache.store.includes(i)) {
+          counts.push([`${chestList.length}/${CHEST_SLOTS}`, wx + TILE - 0.5, wy + TILE - 0.5]);
+        }
+
         const d = world.designation[i];
         if (d) {
           const pulse = 0.55 + 0.45 * Math.sin(T * 5 + x + y);

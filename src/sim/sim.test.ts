@@ -3269,3 +3269,71 @@ describe('refeições', () => {
     expect(g.countItem('stew')).toBe(6);
   });
 });
+
+describe('zona de estoque sobre baús', () => {
+  const field = () => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    const { cx, cy } = center(g);
+    const w = g.world;
+    for (let dy = -8; dy <= 8; dy++) for (let dx = -12; dx <= 12; dx++) {
+      const i = w.index(cx + dx, cy + dy);
+      w.tiles[i] = Tile.Grass;
+      w.trees[i] = 0;
+      w.structure[i] = 0;
+      w.anchor[i] = 0;
+      w.zone[i] = 0;
+    }
+    return { g, cx, cy };
+  };
+
+  it('pintar estoque por cima do baú vincula o baú e passa o filtro da zona', () => {
+    const { g, cx, cy } = field();
+    const chest = g.world.index(cx + 8, cy);
+    g.world.structure[chest] = S('chest');
+    g.refreshCache();
+    expect(g.cache.store).not.toContain(chest);
+    const n = g.paintZone('stock', 1, { x0: cx + 7, y0: cy - 1, x1: cx + 9, y1: cy + 1 });
+    expect(n).toBe(9); // inclui o tile do baú
+    expect(g.world.zone[chest]).toBe(1);
+    expect(g.cache.store).toContain(chest);
+    expect(g.chestPreset.get(chest)).toBe(1);
+  });
+
+  it('o baú sobre a zona vincula mesmo sem outros tiles livres e recebe itens', () => {
+    const { g, cx, cy } = field();
+    const chest = g.world.index(cx + 8, cy);
+    g.world.structure[chest] = S('chest');
+    g.paintZone('stock', 0, { x0: cx + 8, y0: cy, x1: cx + 8, y1: cy });
+    expect(g.cache.store).toContain(chest);
+    g.items.clear();
+    g.placeItem('wood', 10, cx, cy);
+    run(g, 800);
+    expect((g.chests.get(chest) ?? []).reduce((a, it) => a + (it.type === 'wood' ? it.count : 0), 0)).toBeGreaterThan(0);
+  });
+
+  it('não pinta por cima de outras construções nem de baús pessoais', () => {
+    const { g, cx, cy } = field();
+    const wall = g.world.index(cx + 8, cy);
+    g.world.structure[wall] = S('wall_wood');
+    g.refreshCache();
+    g.paintZone('stock', 0, { x0: cx + 8, y0: cy, x1: cx + 8, y1: cy });
+    expect(g.world.zone[wall]).toBe(0);
+  });
+
+  it('organizar o baú junta pilhas e ordena', () => {
+    const { g, cx, cy } = field();
+    const chest = g.world.index(cx + 8, cy);
+    g.world.structure[chest] = S('chest');
+    g.refreshCache();
+    g.chestAdd(chest, 'wood', 5);
+    g.chests.get(chest)!.push({ type: 'bread', x: cx + 8, y: cy, count: 3 }, { type: 'wood', x: cx + 8, y: cy, count: 6 });
+    g.sortChest(chest);
+    const list = g.chests.get(chest)!;
+    expect(list).toHaveLength(2);
+    expect(list[0].type).toBe('bread');
+    expect(list[1].count).toBe(11);
+    const sum = g.storageSummary();
+    expect(sum.capacity).toBe(sum.chests * 12);
+  });
+});
