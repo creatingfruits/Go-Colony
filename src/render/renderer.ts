@@ -4,6 +4,7 @@ import {
   TREE_BASE_Y,
   Terrain,
   blit,
+  shade,
   colonistLook,
   crackSprite,
   cropSprite,
@@ -22,9 +23,10 @@ import {
   type PersonPose,
 } from '../art/sprites';
 import { CROPS, ITEMS, STRUCTS, type ItemType } from '../data/defs';
+import { ELEMENT_INFO, MINIONS } from '../data/spells';
 import { ENEMY_TYPES } from '../sim/combat';
 import { ANIMAL_TYPES } from '../sim/wildlife';
-import type { Animal } from '../sim/types';
+import type { Animal, Minion, Status } from '../sim/types';
 import {
   CHOP_WORK,
   MINE_WORK,
@@ -92,6 +94,9 @@ const STATION_ACT: Record<string, PersonAct> = {
   medbench: 'weave',
   tannery: 'scrape',
 };
+
+const STATUS_EMOJI: Record<string, string> = { frozen: '🧊', burn: '🔥', root: '🌿', fear: '😱', slow: '🐌', weak: '☠️', haste: '💨', bless: '🙏', ward: '🛡️', regen: '🍃' };
+const statusEmoji = (list: Status[]): string => [...new Set(list.map((s) => STATUS_EMOJI[s.kind]))].slice(0, 3).join('');
 
 /** Escuridão e tom quente conforme a hora do dia. */
 function lighting(hour: number): { dark: number; warm: number } {
@@ -198,6 +203,14 @@ export class Renderer {
       clothesBare: !eq.clothes,
     });
     if (eq.head && HEAD_HAT[eq.head.type]) look.hat = HEAD_HAT[eq.head.type];
+    if (c.magic) {
+      // Mago: manto e chapéu na cor do elemento.
+      const col = ELEMENT_INFO[c.magic.affinity].color;
+      look.shirt = shade(col, 0.72);
+      look.bare = false;
+      look.apron = null;
+      if (!eq.head) look.hat = { kind: 'wizard', color: shade(col, 0.85) };
+    }
     return look;
   }
 
@@ -432,7 +445,8 @@ export class Renderer {
 
     // Camada 2: árvores e criaturas ordenadas por linha.
     const labels: Array<[string, number, number]> = [];
-    const hpBars: Array<[number, number, number]> = [];
+    const hpBars: Array<[number, number, number, string?]> = [];
+    const statusIcons: Array<[string, number, number]> = [];
     const bubbles: Array<[string, number, number]> = [];
     const zzz: Array<[number, number]> = [];
     const carried: Array<[ItemType, number, number]> = [];
@@ -448,9 +462,14 @@ export class Renderer {
       }
       for (const e of game.enemies) {
         if (e.y === y) this.drawEnemyUnit(e, alpha, T, hpBars, lights);
+        if (e.y === y && e.status.length) statusIcons.push([statusEmoji(e.status), e.x * TILE + 8, e.y * TILE - 12]);
+      }
+      for (const m of game.minions) {
+        if (m.y === y) this.drawMinionUnit(m, alpha, T, hpBars);
       }
       for (const c of game.colonists) {
         if (c.y === y) this.drawColonist(c, alpha, T, labels, hpBars, bubbles, zzz, carried, lights);
+        if (c.y === y && c.status.length) statusIcons.push([statusEmoji(c.status), c.x * TILE + 8, c.y * TILE - 20]);
       }
     }
     for (const [type, cx, cy] of carried) blit(ctx, itemSprite(type), cx, cy, 8, 8);
@@ -527,15 +546,18 @@ export class Renderer {
       ctx.strokeText(name, sx(wx), sy(wy) - 2 * dpr);
       ctx.fillText(name, sx(wx), sy(wy) - 2 * dpr);
     }
-    for (const [hx, hy, frac] of hpBars) {
+    for (const [hx, hy, frac, color] of hpBars) {
       const bw = TILE * scale * 0.8;
       const by = sy(hy);
-      ctx.fillStyle = '#400';
+      ctx.fillStyle = color ? '#112' : '#400';
       ctx.fillRect(sx(hx) - bw / 2, by, bw, 3 * dpr);
-      ctx.fillStyle = frac > 0.4 ? '#4c4' : '#e44';
+      ctx.fillStyle = color ?? (frac > 0.4 ? '#4c4' : '#e44');
       ctx.fillRect(sx(hx) - bw / 2, by, bw * Math.max(0, frac), 3 * dpr);
     }
     for (const [emoji, wx, wy] of bubbles) this.drawBubble(emoji, sx(wx), sy(wy) - 15 * dpr);
+    ctx.font = `${Math.round(10 * dpr)}px system-ui, "Noto Color Emoji", sans-serif`;
+    ctx.textAlign = 'center';
+    for (const [icons, wx, wy] of statusIcons) ctx.fillText(icons, sx(wx), sy(wy));
     this.effects.drawFloaters(ctx, (wx, wy) => [sx(wx), sy(wy)], dpr);
 
     this.frames++;
@@ -724,7 +746,7 @@ export class Renderer {
     alpha: number,
     T: number,
     labels: Array<[string, number, number]>,
-    hpBars: Array<[number, number, number]>,
+    hpBars: Array<[number, number, number, string?]>,
     bubbles: Array<[string, number, number]>,
     zzz: Array<[number, number]>,
     carried: Array<[ItemType, number, number]>,
@@ -766,6 +788,8 @@ export class Renderer {
         if (task.itemType) carrySpr = itemSprite(task.itemType);
       } else if (task.kind === 'chat' || task.kind === 'chatwait') act = 'talk';
     }
+    if (c.magic && !c.form && game.tick - c.magic.lastCast < 8) act = 'cast';
+    else if (c.magic?.meditating) act = 'meditate';
     if (!act && c.carrying && !working && !c.fighting && !c.sleeping) {
       act = 'carry';
       carrySpr = itemSprite(c.carrying.type);
@@ -807,8 +831,22 @@ export class Renderer {
     }
     ctx.save();
     ctx.translate(feetX, feetY);
-    drawPerson(ctx, this.lookOf(c), pose);
+    if (c.form) this.drawForm(c, pose, T);
+    else drawPerson(ctx, this.lookOf(c), pose);
     ctx.restore();
+    if (c.magic?.meditating) {
+      // Aura de meditação pulsando na cor do elemento.
+      const col = ELEMENT_INFO[c.magic.affinity].color;
+      ctx.globalAlpha = 0.35 + 0.25 * Math.sin(T * 3);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(feetX, feetY - 1, 7 + Math.sin(T * 3), 2.8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (c.magic && c.magic.mana < c.magic.maxMana - 1) hpBars.push([feetX, feetY - 21 + 4, c.magic.mana / c.magic.maxMana, '#5a8cff']);
+    if (c.form) hpBars.push([feetX, feetY - 21 - 3, c.form.hp / c.form.maxHp, '#ffb84a']);
 
     // Carregando: os braços seguram o item; sem a animação (ex.: lutando), ele flutua acima da cabeça.
     if (c.carrying && act !== 'carry') carried.push([c.carrying.type, feetX - 4, feetY - 25]);
@@ -820,7 +858,73 @@ export class Renderer {
     lights.push([feetX, feetY - 6, (game.world.inCave(c.x) ? 4.2 : 2.6) * TILE, game.world.inCave(c.x) ? 0.95 : 0.5]);
   }
 
-  private drawAnimalUnit(a: Animal, alpha: number, T: number, hpBars: Array<[number, number, number]>): void {
+  /** Metamorfo: a criatura no lugar do colono. */
+  private drawForm(c: Colonist, pose: PersonPose, T: number): void {
+    const { ctx } = this;
+    const kind = c.form!.kind;
+    ctx.save();
+    if (kind === 'golem') ctx.scale(1.2, 1.2);
+    if (kind === 'rabbit' || kind === 'deer' || kind === 'boar') {
+      drawAnimal(ctx, kind, { facing: pose.facing, walk: pose.walk, moving: pose.moving, t: T, flash: pose.flash });
+    } else {
+      drawEnemy(ctx, kind as EnemyArt, { ...pose, held: null, act: null });
+    }
+    ctx.restore();
+    // brilho verde de transformação
+    ctx.globalAlpha = 0.25 + 0.15 * Math.sin(T * 5);
+    ctx.fillStyle = '#7dff9a';
+    ctx.beginPath();
+    ctx.ellipse(0, -8, 7, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  /** Aliados invocados: esqueletos, lobos e espíritos espectrais, golens. */
+  private drawMinionUnit(m: Minion, alpha: number, T: number, hpBars: Array<[number, number, number, string?]>): void {
+    const { ctx, game } = this;
+    const def = MINIONS[m.kind];
+    const t = m.t < 1 && game.speed > 0 ? Math.min(1, m.t + alpha / def.move) : m.t;
+    const px = (m.fx + (m.x - m.fx) * t) * TILE;
+    const py = (m.fy + (m.y - m.fy) * t) * TILE;
+    const moving = m.t < 1;
+    const feetX = px + 8;
+    const feetY = py + 15;
+    const col = ELEMENT_INFO[m.element].color;
+    const spectral = m.kind === 'wolf' || m.kind === 'wisp';
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(feetX, feetY + 0.4, 5, 1.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // aura de invocação
+    ctx.globalAlpha = 0.35 + 0.2 * Math.sin(T * 4 + m.id);
+    ctx.strokeStyle = m.kind === 'skeleton' ? '#a070e0' : col;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(feetX, feetY + 0.2, 7, 2.6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = spectral ? 0.82 : 1;
+    ctx.save();
+    ctx.translate(feetX, feetY);
+    const pose: PersonPose = { facing: m.facing, walk: (m.t + ((m.x + m.y) & 1)) * Math.PI, moving, swing: 1.4, working: false, fighting: m.cd > def.cd - 4, lying: false, t: T + m.id, held: { icon: 'club', color: col }, flash: game.tick - m.flash < 6 };
+    if (m.kind === 'wolf') drawAnimal(ctx, 'wolf', { facing: m.facing, walk: pose.walk, moving, t: T + m.id, flash: pose.flash });
+    else {
+      if (m.kind === 'golem') ctx.scale(1.15, 1.15);
+      drawEnemy(ctx, m.kind as EnemyArt, pose);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    if (m.hp < m.maxHp) hpBars.push([feetX, feetY - (m.kind === 'golem' ? 22 : 15), m.hp / m.maxHp, '#7ad8ff']);
+    // tempo restante
+    const left = Math.max(0, (m.until - game.tick) / 700);
+    if (left < 0.25) {
+      ctx.globalAlpha = 0.4 + 0.4 * Math.sin(T * 12);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(feetX - 3, feetY - 20, 6, 0.8);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawAnimalUnit(a: Animal, alpha: number, T: number, hpBars: Array<[number, number, number, string?]>): void {
     const { ctx, game } = this;
     const type = ANIMAL_TYPES[a.kind];
     const ticks = type.move + (a.panic > 0 ? 0 : 3);
@@ -946,7 +1050,7 @@ export class Renderer {
     }
   }
 
-  private drawEnemyUnit(e: Enemy, alpha: number, T: number, hpBars: Array<[number, number, number]>, lights: Light[]): void {
+  private drawEnemyUnit(e: Enemy, alpha: number, T: number, hpBars: Array<[number, number, number, string?]>, lights: Light[]): void {
     const { ctx, game } = this;
     const type = ENEMY_TYPES[e.kind];
     const t = e.t < 1 && game.speed > 0 ? Math.min(1, e.t + alpha / type.move) : e.t;

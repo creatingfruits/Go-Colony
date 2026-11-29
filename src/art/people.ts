@@ -58,7 +58,7 @@ export interface PersonPose {
   carryBig?: boolean;
 }
 
-export type PersonAct = 'carry' | 'stir' | 'saw' | 'stoke' | 'crank' | 'weave' | 'bend' | 'scrape' | 'eat' | 'talk';
+export type PersonAct = 'cast' | 'meditate' | 'carry' | 'stir' | 'saw' | 'stoke' | 'crank' | 'weave' | 'bend' | 'scrape' | 'eat' | 'talk';
 
 export const SKINS = ['#f2c9a0', '#e8b890', '#d9a273', '#c68b5c', '#a8714a', '#f5d2b0'];
 export const HAIRS = ['#3b2a20', '#7a4a22', '#d8b04a', '#1d1d24', '#a33a2a', '#c8c8c8'];
@@ -280,6 +280,7 @@ export function drawPerson(ctx: Ctx, look: PersonLook, pose: PersonPose): void {
   const lean =
     act === 'bend' ? 0.4 + Math.sin(pose.t * 3.2) * 0.1 : act === 'scrape' ? 0.28 : act === 'carry' ? -0.07 : act === 'stoke' ? 0.14 : act === 'saw' ? 0.12 : 0;
   if (lean) ctx.rotate(lean);
+  if (act === 'meditate') ctx.translate(0, 2.2);
   const T = pose.t;
   const breathe = pose.moving ? 0 : Math.sin(pose.t * 2.2) * 0.12;
   const s = Math.sin(pose.walk);
@@ -312,6 +313,8 @@ export function drawPerson(ctx: Ctx, look: PersonLook, pose: PersonPose): void {
   else if (act === 'saw') armTo(-3, 3.2 + Math.sin(T * 9) * 1.5, -8.4, farColor);
   else if (act === 'weave') armTo(-3, 2.8 + sinT * 1.3, -8.6, farColor);
   else if (act === 'bend') armTo(-3, 5.4 + Math.sin(T * 4 + 1) * 0.8, -4.2 + Math.cos(T * 4) * 0.8, farColor);
+  else if (act === 'cast') armTo(-3, -2.4, -15.4 + Math.sin(T * 14) * 0.6, farColor);
+  else if (act === 'meditate') armTo(-3, -1.6, -5.2, farColor);
   else if (act === 'eat' || act === 'stir' || act === 'stoke' || act === 'crank' || act === 'scrape') arm(-3, 0.14, farColor);
   else if (act === 'talk') arm(-3, 0.3 + Math.sin(T * 4) * 0.1, farColor);
   else arm(-3, -farA, farColor);
@@ -386,6 +389,23 @@ export function drawPerson(ctx: Ctx, look: PersonLook, pose: PersonPose): void {
       ctx.drawImage(pose.carry, 4.6 - big / 2 + 0.6, -9.4 + bob - big / 2, big, big);
     }
     hand = [4.2, -8.2 + bob];
+    armTo(3.1, hand[0], hand[1], frontColor);
+  } else if (act === 'cast') {
+    // Braço erguido com o cajado: orbe brilha enquanto lança.
+    hand = [3.4, -15.6 + Math.sin(T * 14) * 0.6];
+    armTo(3.1, hand[0], hand[1], frontColor);
+    if (held) {
+      ctx.save();
+      ctx.translate(hand[0], hand[1]);
+      ctx.scale(0.78, 0.78);
+      blit(ctx, heldSprite(held.icon, held.color), -8, -14.6);
+      ctx.restore();
+      ctx.globalAlpha = 0.5 + 0.4 * Math.sin(T * 24);
+      dot(ctx, hand[0] + 0.4, hand[1] - 8.6, 2.6, held.color);
+      ctx.globalAlpha = 1;
+    }
+  } else if (act === 'meditate') {
+    hand = [1.6, -5.2];
     armTo(3.1, hand[0], hand[1], frontColor);
   } else if (act === 'stir') {
     hand = [4.8 + Math.cos(T * 7) * 1.2, -8.4 + Math.sin(T * 7) * 0.9];

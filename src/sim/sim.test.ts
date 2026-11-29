@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canRotate } from '../data/structs';
+import { ROLES } from '../data/defs';
 import { CROPS, ITEMS, RECIPES, STATION_IDS, STATION_WORK, STRUCTS } from '../data/defs';
 import { DAY_TICKS, Game, formatDate, hourOf, ticksPerSecond } from './game';
 import type { Colonist } from './types';
@@ -7,7 +8,11 @@ import { damageColonist, damageStruct, killEnemy } from './combat';
 import { commandOptions } from './commands';
 import { efficiency, moodFactors } from './needs';
 import { findPath, pathPolicy } from './pathfinding';
-import { power, rankMembers } from './formation';
+import { addStatus, hasStatus, makeMage, mageCombat, refreshSpells, spellPower } from './magic';
+import { SPELLS, type Archetype, type Element } from '../data/spells';
+import { armorReduction, weaponOf } from './gear';
+import { colonistAttack } from './combat';
+import { power, rankMembers, rowClass } from './formation';
 import { canUseBag, carryBonus, findBetterGear } from './gear';
 import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H, SURFACE_W, Tile, generateWorld } from './world';
 
@@ -2813,4 +2818,298 @@ describe('acesso à mina, expedições e formações', () => {
     expect(g.formations.some((k) => k.kind === 'defense')).toBe(false);
     expect(sol.every((c) => c.formation === -1)).toBe(true);
   }, 20000);
+});
+
+describe('magia', () => {
+  const mage = (g: Game, force: { affinity?: Element; archetype?: Archetype } = {}, level = 3): Colonist => {
+    const c = g.colonists[0];
+    c.role = 'mage';
+    c.squad = false;
+    c.skills.magic = level * 60;
+    makeMage(g, c, { archetype: 'none', ...force });
+    c.skills.magic = level * 60;
+    refreshSpells(c);
+    c.magic!.mana = c.magic!.maxMana;
+    c.equipCheck = Infinity;
+    c.stashAt = Infinity;
+    return c;
+  };
+  const arena = (g: Game) => {
+    const { cx, cy } = center(g);
+    const w = g.world;
+    for (let dy = -12; dy <= 12; dy++) for (let dx = -16; dx <= 16; dx++) {
+      const i = w.index(cx + dx, cy + dy);
+      w.tiles[i] = Tile.Grass;
+      w.trees[i] = 0;
+      w.structure[i] = 0;
+      w.anchor[i] = 0;
+    }
+    g.enemies = g.enemies.filter((e) => e.cave);
+    for (const k of g.colonists.slice(1)) {
+      k.x = k.fx = 5;
+      for (const wt of Object.keys(k.work)) k.work[wt as keyof typeof k.work] = 0;
+    }
+    const c = g.colonists[0];
+    c.x = c.fx = cx;
+    c.y = c.fy = cy;
+    c.hp = 100;
+    return { cx, cy, c };
+  };
+
+  it('o papel de mago cria afinidade, mana, cajado e magias conforme o nível', () => {
+    const g = new Game(920);
+    const c = mage(g, { affinity: 'fire' }, 1);
+    expect(c.magic!.affinity).toBe('fire');
+    expect(c.magic!.spells).toContain('firebolt');
+    expect(c.magic!.spells).not.toContain('fireball'); // nível 4
+    expect(c.equip.weapon?.type).toBeTruthy();
+    expect(c.magic!.maxMana).toBeGreaterThan(20);
+    c.skills.magic = 4 * 60;
+    expect(refreshSpells(c)).toContain('Bola de fogo');
+    expect(c.magic!.spells).toContain('fireball');
+    // Outro elemento, outras magias; cura só com Luz.
+    const l = mage(new Game(920), { affinity: 'light' }, 5);
+    expect(l.magic!.spells).toEqual(expect.arrayContaining(['heal', 'bless', 'ward', 'mend']));
+    expect(l.magic!.role).toBe('support');
+    expect(mage(new Game(920), { affinity: 'fire' }, 5).magic!.spells).not.toContain('heal');
+  });
+
+  it('linhagens raras têm magias exclusivas e afinidade própria', () => {
+    const n = mage(new Game(920), { archetype: 'necromancer' }, 7);
+    expect(n.magic!.affinity).toBe('shadow');
+    expect(n.magic!.spells).toEqual(expect.arrayContaining(['raise', 'deathwave', 'drain']));
+    const s = mage(new Game(920), { archetype: 'summoner' }, 7);
+    expect(s.magic!.spells).toEqual(expect.arrayContaining(['summon_wolf', 'summon_wisp', 'summon_golem']));
+    const f = mage(new Game(920), { archetype: 'shapeshifter' }, 7);
+    expect(f.magic!.affinity).toBe('nature');
+    expect(f.magic!.spells.filter((id) => id.startsWith('shift_'))).toHaveLength(7);
+    for (const sp of SPELLS) if (sp.archetype) expect(['necromancer', 'summoner', 'shapeshifter']).toContain(sp.archetype);
+  });
+
+  it('o mago de fogo queima e fere o inimigo, gasta mana e fica em recarga', () => {
+    const g = new Game(920);
+    const { cx, cy, c } = arena(g);
+    const foe = g.spawnEnemy(cx + 6, cy, 'raider');
+    foe.cd = 99;
+    const mana = c.magic ? 0 : 0;
+    void mana;
+    const m = mage(g, { affinity: 'fire' }, 1);
+    const before = m.magic!.mana;
+    const r = mageCombat(g, m);
+    expect(r).toBe('cast');
+    expect(foe.hp).toBeLessThan(foe.maxHp);
+    expect(hasStatus(foe, 'burn')).toBe(true);
+    expect(m.magic!.mana).toBeLessThan(before);
+    expect(m.magic!.cd.firebolt).toBeGreaterThan(g.tick);
+    void c;
+  });
+
+  it('a queimadura continua ferindo e depois passa', () => {
+    const g = new Game(920);
+    const { cx, cy } = arena(g);
+    const foe = g.spawnEnemy(cx + 6, cy, 'brute');
+    foe.cd = 999;
+    foe.t = 0;
+    addStatus(g, foe, 'burn', 60, 2);
+    const hp = foe.hp;
+    run(g, 70);
+    expect(foe.hp).toBeLessThan(hp);
+    expect(hasStatus(foe, 'burn')).toBe(false);
+  });
+
+  it('gelo congela: o inimigo não age; raízes e medo também limitam o inimigo', () => {
+    const g = new Game(920);
+    const { cx, cy } = arena(g);
+    const foe = g.spawnEnemy(cx + 6, cy, 'raider');
+    const c = g.colonists[0];
+    foe.cd = 0;
+    addStatus(g, foe, 'frozen', 30, 1);
+    const x = foe.x;
+    run(g, 20);
+    expect(foe.x).toBe(x);
+    expect(foe.cd).toBe(0);
+    expect(c.hp).toBe(100);
+    // Raiz: não anda, mas ainda ataca de perto.
+    const f2 = g.spawnEnemy(cx + 8, cy + 4, 'raider');
+    addStatus(g, f2, 'root', 60, 1);
+    const p = [f2.x, f2.y];
+    run(g, 40);
+    expect([f2.x, f2.y]).toEqual(p);
+    // Medo: foge dos colonos.
+    const f3 = g.spawnEnemy(cx + 3, cy - 5, 'raider');
+    c.x = c.fx = cx + 2;
+    c.y = c.fy = cy - 5;
+    addStatus(g, f3, 'fear', 60, 1);
+    const d0 = Math.abs(f3.x - c.x);
+    let far = d0;
+    const hp0 = c.hp;
+    run(g, 20, () => {
+      far = Math.max(far, Math.abs(f3.x - c.x) + Math.abs(f3.y - c.y));
+    }, 1);
+    expect(far).toBeGreaterThan(d0);
+    expect(c.hp).toBeGreaterThanOrEqual(hp0); // apavorado, não ataca
+  });
+
+  it('magia de luz cura aliado ferido; benção e escudo ajudam o grupo', () => {
+    const g = new Game(920);
+    const { cx, cy } = arena(g);
+    const m = mage(g, { affinity: 'light' }, 5);
+    const ally = g.colonists[1];
+    ally.x = ally.fx = cx + 1;
+    ally.y = ally.fy = cy;
+    ally.hp = 30;
+    expect(mageCombat(g, m)).toBe('cast');
+    expect(ally.hp).toBeGreaterThan(30);
+    // Com inimigos por perto, abençoa quem está junto.
+    ally.hp = 100;
+    const foe = g.spawnEnemy(cx + 8, cy, 'raider');
+    foe.cd = 99;
+    m.cd = 0;
+    expect(mageCombat(g, m)).toBe('cast');
+    expect([m, ally].some((k) => hasStatus(k, 'bless') || hasStatus(k, 'ward'))).toBe(true);
+  });
+
+  it('bênção aumenta o dano e escudo reduz o que se recebe', () => {
+    const g = new Game(920);
+    const { cx, cy, c } = arena(g);
+    c.equip.body = undefined;
+    const base = c.hp;
+    damageColonist(g, c, 20);
+    const plain = base - c.hp;
+    c.hp = base;
+    addStatus(g, c, 'ward', 100, 1);
+    damageColonist(g, c, 20);
+    expect(base - c.hp).toBeLessThan(plain);
+    const foe = g.spawnEnemy(cx + 1, cy, 'brute');
+    const hp0 = foe.hp;
+    c.cd = 0;
+    colonistAttack(g, c, foe, 1);
+    const normal = hp0 - foe.hp;
+    foe.hp = hp0;
+    c.cd = 0;
+    addStatus(g, c, 'bless', 100, 1);
+    colonistAttack(g, c, foe, 1);
+    expect(hp0 - foe.hp).toBeGreaterThanOrEqual(normal);
+  });
+
+  it('necromante ergue o inimigo morto como esqueleto aliado que luta e some com o tempo', () => {
+    const g = new Game(920);
+    const { cx, cy } = arena(g);
+    const m = mage(g, { archetype: 'necromancer' }, 4);
+    const dead = g.spawnEnemy(cx + 4, cy, 'raider');
+    killEnemy(g, dead);
+    expect(g.corpses.length).toBeGreaterThan(0);
+    const foe = g.spawnEnemy(cx + 9, cy, 'raider');
+    foe.cd = 999;
+    expect(mageCombat(g, m)).toBe('cast');
+    expect(g.minions).toHaveLength(1);
+    expect(g.minions[0].kind).toBe('skeleton');
+    expect(g.corpses.find((k) => k.x === cx + 4)).toBeUndefined(); // o corpo foi usado
+    run(g, 200);
+    expect(foe.hp < foe.maxHp || !g.enemies.includes(foe)).toBe(true); // esqueleto atacou
+    run(g, 700);
+    expect(g.minions).toHaveLength(0);
+  });
+
+  it('invocador convoca lobo, espírito e golem conforme o nível e a ameaça', () => {
+    const g = new Game(920);
+    const { cx, cy } = arena(g);
+    const m = mage(g, { archetype: 'summoner', affinity: 'storm' }, 7);
+    const foe = g.spawnEnemy(cx + 9, cy, 'brute');
+    foe.cd = 999;
+    expect(mageCombat(g, m)).toBe('cast');
+    expect(g.minions[0].kind).toBe('golem'); // brutamontes pedem o golem
+    expect(g.minions[0].hp).toBeGreaterThan(90);
+  });
+
+  it('metamorfo vira criatura com os status dela e volta ao fim ou ao cair', () => {
+    const g = new Game(920);
+    const { cx, cy, c } = arena(g);
+    const m = mage(g, { archetype: 'shapeshifter' }, 7);
+    const foe = g.spawnEnemy(cx + 6, cy, 'brute');
+    foe.cd = 999;
+    expect(mageCombat(g, m)).toBe('cast');
+    expect(m.form?.kind).toBe('golem');
+    expect(weaponOf(m).dmg).toBeGreaterThan(10);
+    expect(m.form!.hp).toBeGreaterThan(190);
+    expect(armorReduction(m)).toBeCloseTo(0.4);
+    // Os golpes recebidos vão para a forma, não para o mago.
+    const hp = m.hp;
+    damageColonist(g, m, 30);
+    expect(m.hp).toBe(hp);
+    expect(m.form!.hp).toBeLessThan(m.form!.maxHp);
+    // Forma destruída: o mago volta inteiro.
+    damageColonist(g, m, 9999);
+    expect(m.form).toBeNull();
+    expect(m.hp).toBe(hp);
+    void c;
+    // Duração: acaba sozinha.
+    m.magic!.cd = {};
+    m.magic!.mana = m.magic!.maxMana;
+    m.cd = 0;
+    mageCombat(g, m);
+    expect(m.form).not.toBeNull();
+    m.form!.until = g.tick + 5;
+    run(g, 10);
+    expect(m.form).toBeNull();
+  });
+
+  it('mago em formação fica atrás e lança de longe; a formação o reconhece como retaguarda/meio', () => {
+    const g = new Game(920);
+    arena(g);
+    const m = mage(g, { affinity: 'fire' }, 3);
+    const l = mage(new Game(921), { affinity: 'light' }, 3);
+    const knight = g.colonists[1];
+    knight.equip.weapon = { type: 'sword', dur: 500 };
+    expect(rowClass(m)).toBe(2);
+    expect(rowClass(knight)).toBe(0);
+    expect(rowClass(l)).toBe(1);
+    expect(rankMembers([m, knight])[0].id).toBe(knight.id);
+  });
+
+  it('meditar recupera mana e dá experiência; poção de mana também; cajado reforça o poder', () => {
+    const g = new Game(920);
+    const { c: _c } = arena(g);
+    void _c;
+    const m = mage(g, { affinity: 'ice' }, 3);
+    m.magic!.mana = 5;
+    m.equip.weapon = { type: 'arcane_staff', dur: 800 };
+    expect(spellPower(m)).toBeGreaterThan(1.6);
+    g.items.clear();
+    const xp = m.skills.magic;
+    for (let t = 0; t < 400; t++) {
+      g.step();
+      m.hunger = 100;
+      m.energy = 100;
+    }
+    expect(m.magic!.mana).toBeGreaterThan(30);
+    expect(m.skills.magic).toBeGreaterThan(xp);
+    // poção
+    m.magic!.mana = 0;
+    g.placeItem('mana_potion', 2, m.x + 1, m.y);
+    run(g, 200);
+    expect(m.magic!.mana).toBeGreaterThan(40);
+  });
+
+  it('mages de verdade: aparecem como candidatos, e salvar/carregar mantém magia, forma e efeitos', () => {
+    const g = new Game(920);
+    const m = mage(g, { archetype: 'shapeshifter' }, 7);
+    m.form = { kind: 'boar', hp: 40, maxHp: 52, until: g.tick + 300 };
+    addStatus(g, m, 'haste', 100, 1);
+    const h = new Game(920, g.snapshot());
+    const r = h.colonists[0];
+    expect(r.magic?.archetype).toBe('shapeshifter');
+    expect(r.magic?.spells.length).toBe(m.magic!.spells.length);
+    expect(r.form?.kind).toBe('boar');
+    expect(hasStatus(r, 'haste')).toBe(true);
+    expect(ROLES).toContain('mage');
+  });
+
+  it('a mesa arcana existe, e as receitas de poção e cajados usam itens válidos', () => {
+    expect(STRUCTS[S('arcane_table')].station).toBe(true);
+    expect(STATION_IDS).toContain(S('arcane_table'));
+    for (const id of ['mana_potion', 'oak_staff', 'crystal_staff', 'arcane_staff']) expect(RECIPES.some((r) => r.out[id])).toBe(true);
+    expect(ITEMS.arcane_staff.focus!).toBeGreaterThan(ITEMS.crystal_staff.focus!);
+    expect(ITEMS.crystal_staff.focus!).toBeGreaterThan(ITEMS.oak_staff.focus!);
+  });
 });

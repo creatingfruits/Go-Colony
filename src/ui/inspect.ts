@@ -18,6 +18,8 @@ import { ANIMAL_TYPES } from '../sim/wildlife';
 import { commandOptions } from '../sim/commands';
 import { CHOP_WORK, MINE_WORK, skillLevel, taskLabel, type Colonist, type Game } from '../sim/game';
 import { carryBonus } from '../sim/gear';
+import { ARCHETYPE_INFO, FORMS, SPELL_BY_ID } from '../data/spells';
+import { focusOf, mageTitle } from '../sim/magic';
 import { efficiency } from '../sim/needs';
 import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { SEAT_BONUS } from '../sim/game';
@@ -109,6 +111,14 @@ function colonistCard(game: Game, c: Colonist): Card {
   if (c.cmds.length) lines.push(['Ordens na fila', String(c.cmds.length)]);
   if (c.carrying) lines.push(['Carregando', `${c.carrying.count}× ${ITEMS[c.carrying.type].name}`]);
   if (c.post >= 0) lines.push(['Posto', `${game.world.structure[c.post] === TOWER_ID ? 'Torre' : 'Posto avançado'} (${c.post % game.world.width}, ${Math.floor(c.post / game.world.width)})${c.autoPost ? ' · só em alerta' : ''}`]);
+  if (c.magic) {
+    lines.push(['Magia', `${ARCHETYPE_INFO[c.magic.archetype].icon} ${mageTitle(c)} · nível ${c.magic.level}`]);
+    lines.push(['Magias', c.magic.spells.map((id) => SPELL_BY_ID[id].name).join(', ') || 'nenhuma ainda']);
+    const focus = focusOf(c);
+    if (focus > 0) lines.push(['Cajado', `+${Math.round(focus * 100)}% de poder e mana`]);
+  }
+  if (c.form) lines.push(['Forma', `${FORMS[c.form.kind].name} (${Math.round(c.form.hp)}/${c.form.maxHp})`]);
+  if (c.status.length) lines.push(['Efeitos', c.status.map((s) => STATUS_NAME[s.kind]).join(', ')]);
   const bonus = carryBonus(c);
   const bagItem = c.equip.body && ITEMS[c.equip.body.type].bag;
   lines.push(['Carga', bonus > 0 ? `+${bonus} itens (bolsa)` : bagItem ? `bolsa exige Organização ${bagItem.level}` : 'uma pilha']);
@@ -128,6 +138,7 @@ function colonistCard(game: Game, c: Colonist): Card {
     lines,
     bars: [
       { label: 'Vida', value: c.hp, color: '#e44' },
+      ...(c.magic ? [{ label: 'Mana', value: (c.magic.mana / c.magic.maxMana) * 100, color: '#5a8cff' }] : []),
       { label: 'Fome', value: c.hunger, color: '#e8a030' },
       { label: 'Energia', value: c.energy, color: '#5ac8fa' },
       { label: 'Humor', value: c.mood, color: '#4cd964' },
@@ -139,11 +150,13 @@ function colonistCard(game: Game, c: Colonist): Card {
       { label: c.squad ? 'Sair do esquadrão' : 'Entrar no esquadrão', act: 'toggleSquad' },
       { label: c.bodyPref === 'bag' ? '🎒 Corpo: bolsa' : c.bodyPref === 'armor' ? '🛡️ Corpo: armadura' : '⚙️ Corpo: automático', act: 'bodyPref' },
       ...(c.post >= 0 ? [{ label: '🔓 Liberar posto', act: 'clearPost' }] : []),
+      ...(c.magic ? [{ label: '📖 Grimório', act: 'grimoire' }] : []),
       { label: 'Focar câmera', act: 'focus' },
     ],
   };
 }
 
+const STATUS_NAME: Record<string, string> = { frozen: 'congelado', burn: 'queimando', root: 'preso', fear: 'apavorado', slow: 'lento', weak: 'enfraquecido', haste: 'veloz', bless: 'abençoado', ward: 'protegido', regen: 'regenerando' };
 const TILE_NAME = ['Grama', 'Terra', 'Pedra', 'Água funda', 'Areia', 'Água rasa', 'Chão de caverna'];
 const TILE_ICON = ['🌿', '🟫', '🪨', '💧', '🏖️', '💧', '🕳️'];
 

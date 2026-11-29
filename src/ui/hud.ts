@@ -1,6 +1,8 @@
 import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H, SURFACE_W } from '../sim/world';
 import { SIDE_NAME } from '../sim/combat';
 import type { MineAccess, Stance } from '../sim/types';
+import { ARCHETYPE_INFO, ELEMENT_INFO, SPELLS } from '../data/spells';
+import { mageTitle } from '../sim/magic';
 import { membersOf, rowClass } from '../sim/formation';
 import { weaponOf } from '../sim/gear';
 import { TOWER_ID } from '../data/structs';
@@ -143,6 +145,7 @@ const STANCE_HELP: Record<Stance, string> = {
 };
 
 const MAX_COLONISTS_UI = 12;
+const SCHOOL_NAME: Record<string, string> = { attack: 'Ataque', heal: 'Cura', control: 'Controle', support: 'Suporte', rare: 'Rara' };
 const EXP_STATE: Record<string, string> = { gathering: 'Reunindo', descending: 'Descendo', exploring: 'Explorando', fighting: 'Em combate', returning: 'Voltando', holding: 'Em posição' };
 const CLASS_ICON = ['🛡️', '✨', '🏹'];
 /** Itens que deixam a colônia mais atraente: recrutamento, beleza e cultura. */
@@ -553,6 +556,9 @@ export class Hud {
         break;
       case 'recruit':
         this.openRecruit();
+        break;
+      case 'grimoire':
+        if (sel.type === 'colonist') this.openGrimoire(sel.id);
         break;
       case 'assignPost':
         this.openAssignPost(idx);
@@ -1031,6 +1037,34 @@ export class Hud {
         stance: (d) => g.setStance(d.s as Stance),
         free: (d) => g.assignPost(Number(d.id), -1),
       },
+    );
+  }
+
+  /** Grimório: afinidade, linhagem, magias conhecidas e as que vêm nos próximos níveis. */
+  openGrimoire(id: number): void {
+    const g = this.game;
+    this.openModal(
+      () => {
+        const c = g.colonists.find((k) => k.id === id);
+        if (!c?.magic) return '<h2>Sem magia</h2>';
+        const m = c.magic;
+        const el = ELEMENT_INFO[m.affinity];
+        const arch = ARCHETYPE_INFO[m.archetype];
+        const row = (s: (typeof SPELLS)[number], known: boolean): string => {
+          const cd = Math.max(0, Math.ceil(((m.cd[s.id] ?? 0) - g.tick) / ticksPerSecond(g.speed)));
+          return `<div class="slot ${known ? '' : 'locked'}"><span class="sp">${s.icon}</span><span><b>${s.name}</b> <small>${SCHOOL_NAME[s.school]} · ${s.cost} mana${known ? '' : ` · nível ${s.level}`}${known && cd > 0 ? ` · pronta em ${cd}s` : ''}</small><br><small>${s.desc}</small></span></div>`;
+        };
+        const all = SPELLS.filter((s) => (s.archetype ? s.archetype === m.archetype : s.element === m.affinity));
+        const known = all.filter((s) => m.spells.includes(s.id));
+        const locked = all.filter((s) => !m.spells.includes(s.id));
+        return `<h2>${arch.icon} ${c.name}</h2>
+          <p class="hint"><b>${mageTitle(c)}</b> · nível de Magia ${m.level} · afinidade ${el.icon} ${el.name}<br>${arch.desc}</p>
+          <div class="bl"><span>Mana</span>${bar((m.mana / m.maxMana) * 100, '#5a8cff')}</div>
+          <p class="hint">${Math.floor(m.mana)}/${m.maxMana}. Recupera meditando, dormindo ou bebendo Poção de mana. Um cajado (Mesa arcana) reforça as magias e a recuperação.</p>
+          <div class="sec">Magias conhecidas</div>${known.map((s) => row(s, true)).join('') || '<p class="hint">Nenhuma.</p>'}
+          ${locked.length ? `<div class="sec">Próximas magias</div>${locked.map((s) => row(s, false)).join('')}` : ''}`;
+      },
+      {},
     );
   }
 

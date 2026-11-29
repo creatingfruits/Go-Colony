@@ -280,6 +280,38 @@ export const PIECES: Record<string, [Draw, Draw]> = {
       for (let k = 0; k < 4; k++) lin(ctx, 3 + k * 3.2, 14.6, 3.4 + k * 3.2, 12, '#4f9a4a', 0.7);
     },
   ],
+  arcane_table: [
+    (ctx, c1, c2) => {
+      bench(ctx, c1, shade(c1, 0.6), 8);
+      // círculo de runas, pedestal e orbe brilhante
+      ell(ctx, 8, 9.6, 6, 1.8, 'rgba(176,112,255,0.35)', 0, false);
+      ctx.beginPath();
+      ctx.ellipse(8, 9.6, 6, 1.8, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = c2;
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+      rbox(ctx, 6.6, 5.4, 2.8, 3.4, 0.8, '#3a2a4a', 0.6);
+      ell(ctx, 8, 3.6, 3, 3, c2, 0.8);
+      ell(ctx, 8, 3.6, 4.8, 4.8, 'rgba(176,112,255,0.25)', 0, false);
+      ell(ctx, 7.2, 2.8, 1, 1, 'rgba(255,255,255,0.85)', 0, false);
+      for (const [x, y] of [[3, 7.4], [13, 7.4], [4.4, 1.8]]) dot(ctx, x, y, 0.5, '#ffe27a');
+    },
+    (ctx, c1, c2) => {
+      bench(ctx, c1, shade(c1, 0.6), 8);
+      // tomo aberto, velas e frascos
+      poly(ctx, [2.4, 8.4, 8, 6.4, 8, 10, 2.4, 11.4], '#f0e8d4', 0.6, true);
+      poly(ctx, [8, 6.4, 13.6, 8.4, 13.6, 11.4, 8, 10], '#e8dcc0', 0.6, true);
+      for (let k = 0; k < 3; k++) {
+        lin(ctx, 3.4, 8.8 + k * 0.8, 7.2, 7.8 + k * 0.8, c2, 0.3);
+        lin(ctx, 8.8, 8 + k * 0.8, 12.6, 9 + k * 0.8, c2, 0.3);
+      }
+      for (const x of [2.4, 13.4]) {
+        rbox(ctx, x - 0.8, 3.6, 1.6, 4, 0.4, '#f4efe0', 0.5);
+        ell(ctx, x, 2.6, 0.7, 1.1, '#ffb040', 0.2, false);
+      }
+      rbox(ctx, 6.6, 3, 2.2, 3, 0.8, '#5a78ff', 0.4);
+    },
+  ],
   bookshelf: [
     (ctx, c1) => shelf(ctx, c1, 1),
     (ctx, c1) => shelf(ctx, c1, 9),

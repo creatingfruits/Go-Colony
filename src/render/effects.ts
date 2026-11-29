@@ -1,5 +1,6 @@
 import { PAL } from '../art/palette';
 import { TILE, blit, treeSprites, TREE_BASE_X, TREE_BASE_Y } from '../art/sprites';
+import { ELEMENT_INFO } from '../data/spells';
 import type { FxEvent, Rect } from '../sim/game';
 
 interface Particle {
@@ -42,6 +43,14 @@ interface Shot {
   ty: number;
   t: number;
 }
+interface Bolt {
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+  t: number;
+  color: string;
+}
 interface Flash {
   rect: Rect;
   t: number;
@@ -61,6 +70,7 @@ export class Effects {
   private rings: Ring[] = [];
   private flashes: Flash[] = [];
   private shots: Shot[] = [];
+  private bolts: Bolt[] = [];
 
   private spawn(
     x: number,
@@ -119,6 +129,30 @@ export class Effects {
         case 'shot':
           this.shots.push({ x, y, tx: e.tx * TILE, ty: e.ty * TILE, t: 0 });
           break;
+        case 'spell': {
+          const color = ELEMENT_INFO[e.el as keyof typeof ELEMENT_INFO]?.color ?? '#c0a0ff';
+          const palette = [color, '#ffffff', color];
+          if (e.kind === 'bolt') {
+            this.bolts.push({ x, y, tx: e.tx * TILE, ty: e.ty * TILE, t: 0, color });
+            this.spawn(x, y, 4, palette, { speed: 25, up: 25, grav: 0, life: 0.4, size: 1.6 });
+          } else if (e.kind === 'aoe') {
+            this.rings.push({ x, y, t: 0, color, size: (e.r ?? 2) * TILE * 0.9 });
+            this.spawn(x, y, 18, palette, { speed: (e.r ?? 2) * 22, up: 30, grav: 20, life: 0.7, size: 2 });
+          } else if (e.kind === 'heal') {
+            this.spawn(x, y + 4, 9, ['#7dff9a', '#ffffff', color], { speed: 14, up: 60, grav: -40, life: 0.9, size: 1.6 });
+            this.rings.push({ x, y, t: 0, color: '#7dff9a', size: 10 });
+          } else if (e.kind === 'buff') {
+            this.spawn(x, y, 8, ['#ffe27a', '#ffffff', color], { speed: 16, up: 50, grav: -30, life: 0.8, size: 1.5 });
+          } else if (e.kind === 'summon' || e.kind === 'raise') {
+            this.rings.push({ x, y, t: 0, color, size: 18 });
+            this.rings.push({ x, y, t: 0.15, color: '#ffffff', size: 12 });
+            this.spawn(x, y + 4, 16, [color, '#ffffff', '#6a3a9a'], { speed: 30, up: 70, grav: -20, life: 0.9, size: 2 });
+          } else {
+            // metamorfose: nuvem de fumaça
+            this.spawn(x, y, 20, ['#d8e0d0', '#9ac89a', '#ffffff'], { speed: 35, up: 40, grav: -10, life: 0.8, size: 3 });
+          }
+          break;
+        }
         case 'crash':
           this.spawn(x, y, 18, [PAL.stoneLight, PAL.woodLight, PAL.wood, PAL.stoneDark], { speed: 60, up: 70, life: 0.9, size: 2 });
           this.spawn(x, y, 6, ['#b9b3a6', '#8d877b'], { speed: 20, up: 20, grav: -10, life: 1.0, size: 3 });
@@ -173,6 +207,8 @@ export class Effects {
     this.falls = this.falls.filter((f) => f.t < 1.4);
     for (const r of this.rings) r.t += dt;
     this.rings = this.rings.filter((r) => r.t < 0.6);
+    for (const b of this.bolts) b.t += dt;
+    this.bolts = this.bolts.filter((b) => b.t < 0.22);
     for (const sh of this.shots) sh.t += dt;
     this.shots = this.shots.filter((sh) => sh.t < 0.18);
     for (const f of this.flashes) f.t += dt;
@@ -215,6 +251,27 @@ export class Effects {
       ctx.lineWidth = 1.5 / zoom;
       ctx.beginPath();
       ctx.ellipse(r.x, r.y, r.size * k + 2, (r.size * k + 2) * 0.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (const b of this.bolts) {
+      const k = b.t / 0.22;
+      const x = b.x + (b.tx - b.x) * k;
+      const y = b.y + (b.ty - b.y) * k;
+      ctx.globalAlpha = 0.4;
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, 1.7, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 1.6 / zoom;
+      ctx.beginPath();
+      ctx.moveTo(x - (b.tx - b.x) * 0.22, y - (b.ty - b.y) * 0.22);
+      ctx.lineTo(x, y);
       ctx.stroke();
     }
     for (const sh of this.shots) {
