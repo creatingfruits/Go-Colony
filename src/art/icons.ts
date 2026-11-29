@@ -547,6 +547,40 @@ const ICONS: Record<string, IconFn> = {
     ell(ctx, 12.4, 4, 1.2, 0.7, '#5aa850', 0.4);
     ell(ctx, 4, 4.4, 1.2, 0.7, '#5aa850', 0.4);
   },
+  bag: (ctx, c) => {
+    ctx.beginPath();
+    ctx.moveTo(4.4, 5.6);
+    ctx.bezierCurveTo(1.6, 8, 2, 14.4, 8, 14.4);
+    ctx.bezierCurveTo(14, 14.4, 14.4, 8, 11.6, 5.6);
+    ctx.closePath();
+    ctx.fillStyle = c;
+    ctx.fill();
+    ctx.lineWidth = 0.85;
+    ctx.strokeStyle = OUT;
+    ctx.stroke();
+    poly(ctx, [4.2, 5.6, 11.8, 5.6, 10.8, 3.4, 5.2, 3.4], shade(c, 0.78), 0.7, true);
+    lin(ctx, 5, 5.2, 11, 5.2, '#e8c870', 0.6);
+    dot(ctx, 8, 9.6, 1, '#e8c870');
+    lin(ctx, 4.4, 3.4, 5.6, 1.6, '#c9a35a', 0.8);
+    lin(ctx, 11.6, 3.4, 10.4, 1.6, '#c9a35a', 0.8);
+    gloss(ctx, 4.6, 8, 1.4, 4, 0.35);
+  },
+  backpack: (ctx, c) => {
+    rbox(ctx, 3, 3.6, 10, 11, 2.6, c, 0.85);
+    rbox(ctx, 3.4, 3.8, 9.2, 4.6, 2.2, shade(c, 0.78), 0.7);
+    rbox(ctx, 5, 9.6, 6, 4, 1.2, shade(c, 1.15), 0.6);
+    lin(ctx, 5.4, 9.8, 10.6, 9.8, '#e8c870', 0.5);
+    rbox(ctx, 7.2, 7.2, 1.6, 2.2, 0.4, '#e8c870', 0.5);
+    ctx.beginPath();
+    ctx.arc(8, 3.6, 2.2, Math.PI, 0);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = OUT;
+    ctx.stroke();
+    ctx.lineWidth = 0.6;
+    ctx.strokeStyle = shade(c, 0.9);
+    ctx.stroke();
+    gloss(ctx, 4.2, 5, 1.2, 6, 0.3);
+  },
   coffee: (ctx) => {
     rbox(ctx, 3.4, 6, 7.4, 7, 1.6, '#eee6d6', 0.8);
     ell(ctx, 7.1, 6.4, 3.4, 1, '#4a2a18', 0.5, false);

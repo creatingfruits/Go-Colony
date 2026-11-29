@@ -37,6 +37,7 @@ import {
   type Rect,
   type TaskKind,
 } from '../sim/game';
+import { carryBonus } from '../sim/gear';
 import { CHEST_ID, CHEST_SLOTS } from '../sim/storage';
 import { CENTER_X, CENTER_Y, SURFACE_H, SURFACE_W } from '../sim/world';
 import { Tile } from '../sim/world';
@@ -183,7 +184,8 @@ export class Renderer {
   private lookOf(c: Colonist): PersonLook {
     const eq = c.equip;
     const look = colonistLook(c.id, c.role, {
-      armor: eq.body ? ITEMS[eq.body.type].color : undefined,
+      armor: eq.body && !ITEMS[eq.body.type].bag ? ITEMS[eq.body.type].color : undefined,
+      bag: eq.body && ITEMS[eq.body.type].bag && carryBonus(c) > 0 ? ITEMS[eq.body.type].color : undefined,
       helmet: eq.head && !HEAD_HAT[eq.head.type] ? ITEMS[eq.head.type].color : undefined,
       shield: eq.shield ? ITEMS[eq.shield.type].color : undefined,
       clothes: eq.clothes && eq.clothes.type !== 'tunic' ? ITEMS[eq.clothes.type].color : null,

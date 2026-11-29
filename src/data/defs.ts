@@ -12,7 +12,7 @@ export const SKILL_NAME: Record<Skill, string> = {
   mine: 'Mineração',
   fish: 'Pesca',
   farm: 'Cultivo',
-  carry: 'Transporte',
+  carry: 'Organização',
   build: 'Construção',
   craft: 'Artesanato',
   smith: 'Ferraria',

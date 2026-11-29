@@ -43,7 +43,7 @@ import {
 import { issueCommand, runCommand } from './commands';
 import { SIDE_NAME, colonistAttack, nearestEnemy, raidSize, spawnEnemy as spawnEnemyImpl, spawnRaid, updateEnemy } from './combat';
 import { arriveCraft, completeCraft, tryCraft } from './craft';
-import { equipGear, findBetterGear, slotOf, toolPower, wear } from './gear';
+import { canUseBag, carryBonus, equipGear, findBetterGear, slotOf, toolPower, wear } from './gear';
 import { efficiency, moodFactors, walkSpeed } from './needs';
 import { findPath } from './pathfinding';
 import { designateHunt, populateWildlife, respawnWildlife, spawnHerd, updateAnimal } from './wildlife';
@@ -284,6 +284,7 @@ export class Game {
       flash: -999,
       lastChat: -9999,
       equipCheck: this.tick + this.rng.int(100),
+      bodyPref: 'auto',
       stashAt: this.tick + 200 + this.rng.int(200),
       social: 0,
       groundSleep: 0,
@@ -1690,6 +1691,10 @@ export class Game {
     const w = this.world;
     const it = this.itemAt(i, type);
     if (!it || !slotOf(it.type)) return false;
+    if (ITEMS[it.type].bag && !canUseBag(c, it.type)) {
+      this.say(c, '🎒❌', 60);
+      return false;
+    }
     const path = findPath(w, c.x, c.y, it.x, it.y);
     if (!path) {
       this.markUnreachable('equip', i);
@@ -2051,6 +2056,45 @@ export class Game {
     this.finishTask(c);
   }
 
+  /** Itens do tipo que o colono consegue levar de uma vez (pilha + bônus da bolsa). */
+  carryCap(c: Colonist, type: ItemType): number {
+    return isGear(type) ? 1 : stackMax(type) + carryBonus(c);
+  }
+
+  /**
+   * Recolhe até `want` itens: da pilha do tile e, se ainda couber, de outras pilhas do mesmo
+   * tipo no mesmo baú ou nos tiles vizinhos (é para isso que serve a bolsa).
+   */
+  private gather(i: number, type: ItemType, want: number): { count: number; dur?: number } | null {
+    const first = this.takeAt(i, type, want);
+    if (!first) return null;
+    let got = first.count;
+    if (isGear(type)) return first;
+    if (this.isChest(i)) {
+      while (got < want) {
+        const more = this.takeAt(i, type, want - got);
+        if (!more) break;
+        got += more.count;
+      }
+      return { count: got };
+    }
+    const w = this.world;
+    const x = i % w.width;
+    const y = Math.floor(i / w.width);
+    for (let r = 1; r <= 2 && got < want; r++) {
+      for (let dy = -r; dy <= r && got < want; dy++) {
+        for (let dx = -r; dx <= r && got < want; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !w.inBounds(x + dx, y + dy)) continue;
+          const j = w.index(x + dx, y + dy);
+          if (this.claims.has(`item:${j}`)) continue;
+          const more = this.items.get(j);
+          if (more && more.type === type) got += this.takeAt(j, type, want - got)?.count ?? 0;
+        }
+      }
+    }
+    return { count: got };
+  }
+
   private pickUp(c: Colonist, task: Task, i: number): void {
     const it = this.itemAt(i, task.itemType);
     const w = this.world;
@@ -2071,8 +2115,11 @@ export class Game {
       return;
     }
     const cap = task.aux > 0 ? task.aux : Infinity;
-    const got = this.takeAt(i, it.type, Math.min(it.count, space, cap, max));
+    // Com bolsa, leva mais de uma pilha; para tiles do chão o destino continua limitado a uma pilha.
+    const limit = toChest ? this.carryCap(c, it.type) : max;
+    const got = this.gather(i, it.type, Math.max(1, Math.min(space, cap, limit)));
     if (!got) return this.abortTask(c);
+    if (limit > max && got.count > max && c.equip.body) wear(this, c, 'body', 1);
     c.carrying = { type: it.type, count: got.count, ...(got.dur !== undefined ? { dur: got.dur } : {}) };
     const dx = task.dest % w.width;
     const dy = Math.floor(task.dest / w.width);
@@ -2107,16 +2154,18 @@ export class Game {
     const type = task.itemType;
     if (!it || !bp || !type || it.type !== type || this.roomOwner[i] >= 0) return this.abortTask(c);
     const deficit = (bp.need[type] ?? 0) - (bp.have[type] ?? 0) - (bp.incoming[type] ?? 0);
-    const n = Math.min(it.count, deficit);
+    const n = Math.min(this.carryCap(c, type), deficit);
     if (n <= 0) return this.abortTask(c);
     const r = this.reach(c, task.dest, true);
     if (!r) {
       this.markUnreachable('supply', task.dest);
       return this.abortTask(c);
     }
-    this.takeAt(i, type, n);
-    c.carrying = { type, count: n };
-    bp.incoming[type] = (bp.incoming[type] ?? 0) + n;
+    const took = this.gather(i, type, n);
+    if (!took) return this.abortTask(c);
+    const n2 = took.count;
+    c.carrying = { type, count: n2 };
+    bp.incoming[type] = (bp.incoming[type] ?? 0) + n2;
     const w = this.world;
     task.phase = 1;
     task.tx = task.dest % w.width;

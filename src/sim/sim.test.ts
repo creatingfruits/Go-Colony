@@ -5,6 +5,7 @@ import { damageColonist, damageStruct, killEnemy } from './combat';
 import { commandOptions } from './commands';
 import { efficiency, moodFactors } from './needs';
 import { findPath } from './pathfinding';
+import { canUseBag, carryBonus, findBetterGear } from './gear';
 import { CENTER_X, CENTER_Y, STAIRS_X, STAIRS_Y, SURFACE_H, SURFACE_W, Tile, generateWorld } from './world';
 
 const center = (_g: Game) => ({ cx: CENTER_X, cy: CENTER_Y });
@@ -1619,5 +1620,98 @@ describe('invasões com aviso', () => {
     g.raid = { phase: 'warning', side: 2, size: 4, at: 5000 };
     const h = new Game(920, g.snapshot());
     expect(h.raid).toEqual({ phase: 'warning', side: 2, size: 4, at: 5000 });
+  });
+});
+
+describe('bolsas de carga', () => {
+  const setup = () => {
+    const g = new Game(920);
+    const c = g.colonists[0];
+    return { g, c };
+  };
+
+  it('a bolsa só vale com o nível de Organização exigido', () => {
+    const { c } = setup();
+    c.equip.body = { type: 'leather_bag', dur: 200 };
+    c.skills.carry = 0;
+    expect(carryBonus(c)).toBe(0);
+    expect(canUseBag(c, 'leather_bag')).toBe(false);
+    c.skills.carry = 60 * 2;
+    expect(canUseBag(c, 'leather_bag')).toBe(true);
+    expect(carryBonus(c)).toBe(20);
+    c.skills.carry = 60 * 4;
+    c.equip.body = { type: 'backpack', dur: 200 };
+    expect(carryBonus(c)).toBe(45);
+    c.equip.body = { type: 'iron_armor', dur: 200 };
+    expect(carryBonus(c)).toBe(0);
+  });
+
+  it('bolsa e armadura disputam o corpo: carregador pega bolsa, soldado mantém a armadura', () => {
+    const { g, c } = setup();
+    const { cx, cy } = center(g);
+    c.skills.carry = 60 * 5;
+    c.squad = false;
+    c.work.haul = 1;
+    g.items.clear();
+    g.placeItem('backpack', 1, cx + 2, cy + 2, 400);
+    c.equip.body = { type: 'leather_armor', dur: 200 };
+    expect(findBetterGear(g, c)?.type).toBe('backpack');
+    // Soldado: não troca a armadura pela bolsa.
+    c.squad = true;
+    c.work.haul = 3;
+    expect(findBetterGear(g, c)).toBeNull();
+    // Escolha explícita do jogador vence a função.
+    c.bodyPref = 'bag';
+    expect(findBetterGear(g, c)?.type).toBe('backpack');
+    // Sem nível, nunca equipa.
+    c.skills.carry = 0;
+    expect(findBetterGear(g, c)).toBeNull();
+    expect(g.startEquip(c, [...g.items.keys()][0], 'backpack')).toBe(false);
+  });
+
+  it('com bolsa o colono leva várias pilhas de uma vez para o baú', () => {
+    const run1 = (bag: boolean): number => {
+      const g = new Game(920);
+      const w = g.world;
+      const { cx, cy } = center(g);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = 0; dx <= 12; dx++) {
+        const i = w.index(cx + 3 + dx, cy + 8 + dy);
+        w.tiles[i] = Tile.Grass;
+        w.trees[i] = 0;
+        w.ore[i] = 0;
+        w.structure[i] = 0;
+      }
+      const chest = w.index(cx + 14, cy + 8);
+      w.structure[chest] = S('chest');
+      g.refreshCache();
+      g.items.clear();
+      g.placeItem('stone', 20, cx + 3, cy + 8);
+      g.placeItem('stone', 20, cx + 4, cy + 8);
+      g.placeItem('stone', 20, cx + 3, cy + 9);
+      const c = g.colonists[0];
+      c.x = c.fx = cx + 3;
+      c.y = c.fy = cy + 8;
+      c.skills.carry = 60 * 6;
+      c.equip.body = bag ? { type: 'explorer_pack', dur: 700 } : undefined;
+      const src = w.index(cx + 3, cy + 8);
+      expect(g.startHaul(c, src, chest)).toBe(true);
+      let most = 0;
+      for (let t = 0; t < 120 && c.task; t++) {
+        g.step();
+        most = Math.max(most, c.carrying?.count ?? 0);
+      }
+      return most;
+    };
+    expect(run1(false)).toBeLessThanOrEqual(20);
+    expect(run1(true)).toBeGreaterThan(20);
+  });
+
+  it('as bolsas existem com receita e exigência crescente', () => {
+    const levels = ['leather_bag', 'backpack', 'explorer_pack'].map((t) => ITEMS[t].bag!.level);
+    expect(levels).toEqual([...levels].sort((a, b) => a - b));
+    for (const t of ['leather_bag', 'backpack', 'explorer_pack']) {
+      expect(ITEMS[t].slot).toBe('body');
+      expect(RECIPES.some((r) => r.out[t])).toBe(true);
+    }
   });
 });

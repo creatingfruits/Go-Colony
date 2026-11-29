@@ -134,6 +134,8 @@ export interface Colonist {
   flash: number;
   lastChat: number;
   equipCheck: number;
+  /** Escolha do jogador para o slot do corpo: armadura, bolsa ou automático (soldados armadura, carregadores bolsa). */
+  bodyPref: 'auto' | 'bag' | 'armor';
   /** Próxima vez em que pode abastecer o baú do próprio quarto. */
   stashAt: number;
   social: number;

@@ -1,5 +1,5 @@
 import { ITEMS, isGear, type GearSlot, type ItemType } from '../data/items';
-import { manhattan } from './common';
+import { manhattan, skillLevel } from './common';
 import type { Game } from './game';
 import type { Colonist, Gear } from './types';
 
@@ -20,12 +20,34 @@ export const SLOT_NAME: Record<GearSlot, string> = {
 
 export const slotOf = (type: ItemType): GearSlot | undefined => ITEMS[type]?.slot;
 
+/** O colono tem Organização (transporte) suficiente para esta bolsa? */
+export function canUseBag(c: Colonist, type: ItemType): boolean {
+  const b = ITEMS[type]?.bag;
+  return !!b && skillLevel(c.skills.carry) >= b.level;
+}
+
+/** Itens a mais que o colono carrega de uma vez graças à bolsa equipada (0 sem bolsa ou sem nível). */
+export function carryBonus(c: Colonist): number {
+  const g = c.equip.body;
+  if (!g) return 0;
+  const b = ITEMS[g.type]?.bag;
+  return b && canUseBag(c, g.type) ? b.bonus : 0;
+}
+
+/** Quer usar bolsa no lugar da armadura? Soldados preferem armadura; carregadores, bolsa. */
+export function wantsBag(c: Colonist): boolean {
+  if (c.bodyPref === 'bag') return true;
+  if (c.bodyPref === 'armor') return false;
+  return !c.squad && (c.work.haul === 1 || c.focus === 'haul');
+}
+
 /** Quanto melhor, maior o valor. Usado para decidir se vale trocar o equipamento. */
 export function gearScore(type: ItemType): number {
   const d = ITEMS[type];
   if (!d) return 0;
   if (d.cat === 'tool') return (d.power ?? 1) * 100;
   if (d.cat === 'weapon') return (d.dmg ?? 0) * 10 * (d.range && d.range > 1 ? 1.15 : 1) + (d.dur ?? 0) / 50;
+  if (d.bag) return d.bag.bonus;
   if (d.cat === 'armor') return (d.def ?? 0) * 3;
   return (d.warm ?? 0) + (d.beauty ?? 0) * 3;
 }
@@ -115,7 +137,16 @@ export function findBetterGear(g: Game, c: Colonist): { i: number; type: ItemTyp
     const slot = slotOf(it.type);
     if (!slot) continue;
     const cur = c.equip[slot];
-    const gain = gearScore(it.type) - (cur ? gearScore(cur.type) : -1);
+    let gain = gearScore(it.type) - (cur ? gearScore(cur.type) : -1);
+    if (slot === 'body') {
+      // Bolsa e armadura disputam o mesmo lugar: a escolha do colono (ou da função) manda.
+      const bag = !!ITEMS[it.type].bag;
+      const curBag = !!(cur && ITEMS[cur.type].bag);
+      if (bag && (!canUseBag(c, it.type) || !wantsBag(c))) continue;
+      if (!bag && wantsBag(c)) continue;
+      if (bag && cur && !curBag) gain = 1000;
+      else if (!bag && curBag) gain = 1000 + gearScore(it.type);
+    }
     if (gain <= 0) continue;
     const d = manhattan(c.x, c.y, it.x, it.y);
     const score = gain - d * 0.5 + (i === own ? 3 : 0);

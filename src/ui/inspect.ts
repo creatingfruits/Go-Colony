@@ -17,6 +17,7 @@ import { ENEMY_TYPES } from '../sim/combat';
 import { ANIMAL_TYPES } from '../sim/wildlife';
 import { commandOptions } from '../sim/commands';
 import { CHOP_WORK, MINE_WORK, skillLevel, taskLabel, type Colonist, type Game } from '../sim/game';
+import { carryBonus } from '../sim/gear';
 import { efficiency } from '../sim/needs';
 import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { Tile } from '../sim/world';
@@ -80,7 +81,11 @@ export function itemStats(type: ItemType, dur?: number): Array<[string, string]>
     out.push(['Dano', `${d.dmg} a cada ${d.cd} ticks`]);
     out.push(['Alcance', `${d.range}${d.ammo ? ` (usa ${ITEMS[d.ammo].name.toLowerCase()})` : ''}`]);
   }
-  if (d.cat === 'armor') {
+  if (d.bag) {
+    out.push(['Capacidade', `+${d.bag.bonus} itens de uma vez`]);
+    out.push(['Exige', `Organização nível ${d.bag.level}`]);
+    out.push(['Atenção', 'Ocupa o lugar da armadura']);
+  } else if (d.cat === 'armor') {
     out.push(['Defesa', `${d.def}% menos dano`]);
     if (d.weight) out.push(['Peso', `${Math.round(d.weight * 100)}% mais lento`]);
   }
@@ -101,6 +106,9 @@ function colonistCard(c: Colonist): Card {
   ];
   if (c.cmds.length) lines.push(['Ordens na fila', String(c.cmds.length)]);
   if (c.carrying) lines.push(['Carregando', `${c.carrying.count}× ${ITEMS[c.carrying.type].name}`]);
+  const bonus = carryBonus(c);
+  const bagItem = c.equip.body && ITEMS[c.equip.body.type].bag;
+  lines.push(['Carga', bonus > 0 ? `+${bonus} itens (bolsa)` : bagItem ? `bolsa exige Organização ${bagItem.level}` : 'uma pilha']);
   const gear = ALL_SLOTS.filter((s) => c.equip[s]).map((s) => {
     const g = c.equip[s]!;
     return `${SLOT_NAME[s]}: ${ITEMS[g.type].name} (${Math.round((g.dur / (ITEMS[g.type].dur ?? 1)) * 100)}%)`;
@@ -126,6 +134,7 @@ function colonistCard(c: Colonist): Card {
       { label: '⚙️ Funções', act: 'work' },
       ...(c.task && c.task.kind !== 'sleep' ? [{ label: 'Cancelar tarefa', act: 'cancelTask' }] : []),
       { label: c.squad ? 'Sair do esquadrão' : 'Entrar no esquadrão', act: 'toggleSquad' },
+      { label: c.bodyPref === 'bag' ? '🎒 Corpo: bolsa' : c.bodyPref === 'armor' ? '🛡️ Corpo: armadura' : '⚙️ Corpo: automático', act: 'bodyPref' },
       { label: 'Focar câmera', act: 'focus' },
     ],
   };

@@ -43,6 +43,8 @@ export interface ItemDef {
   cd?: number;
   range?: number;
   ammo?: ItemType;
+  /** Bolsa: itens extras carregados de uma vez e nível de Organização (transporte) exigido. Ocupa o lugar da armadura. */
+  bag?: { bonus: number; level: number };
   /** Armadura: % de redução de dano; peso reduz a velocidade. */
   def?: number;
   weight?: number;
@@ -229,6 +231,9 @@ export const ITEMS: Record<ItemType, ItemDef> = {
   steel_helmet: armor('Elmo de aço', 90, 'helmet', 'head', 18, 0.03, 800, STEEL),
   leather_armor: armor('Armadura de couro', 30, 'armor', 'body', 14, 0.02, 200, LEATHER),
   iron_armor: armor('Armadura de ferro', 90, 'armor', 'body', 32, 0.08, 500, IRON),
+  leather_bag: armor('Bolsa de couro', 14, 'bag', 'body', 0, 0, 260, '#8a5a2c', { bag: { bonus: 20, level: 2 } }),
+  backpack: armor('Mochila reforçada', 34, 'backpack', 'body', 0, 0, 420, '#7a5a3c', { bag: { bonus: 45, level: 4 } }),
+  explorer_pack: armor('Mochila de explorador', 80, 'backpack', 'body', 0, 0, 700, '#3e6bb0', { bag: { bonus: 80, level: 6 } }),
   steel_armor: armor('Armadura de aço', 200, 'armor', 'body', 46, 0.1, 1000, STEEL),
   wood_shield: armor('Escudo de madeira', 8, 'shield', 'shield', 10, 0.01, 120, WOOD),
   iron_shield: armor('Escudo de ferro', 40, 'shield', 'shield', 18, 0.03, 350, IRON),

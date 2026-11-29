@@ -28,6 +28,8 @@ export interface PersonLook {
   armor?: string | null;
   helmet?: string | null;
   shield?: string | null;
+  /** Cor da bolsa/mochila nas costas. */
+  bag?: string | null;
   /** Torso nu (sem camisa). */
   bare?: boolean;
   pointedEars?: boolean;
@@ -80,7 +82,7 @@ const ROLE_APRON: Partial<Record<Role, string>> = { cook: '#f4f4f0', smith: '#6a
 export function colonistLook(
   id: number,
   role: Role,
-  gear: { armor?: string; helmet?: string; shield?: string; clothes?: string | null; clothesBare: boolean },
+  gear: { armor?: string; helmet?: string; shield?: string; bag?: string; clothes?: string | null; clothesBare: boolean },
 ): PersonLook {
   return {
     skin: SKINS[id % SKINS.length],
@@ -93,6 +95,7 @@ export function colonistLook(
     armor: gear.armor ?? null,
     helmet: gear.helmet ?? null,
     shield: gear.shield ?? null,
+    bag: gear.bag ?? null,
     bare: gear.clothesBare && !gear.armor,
   };
 }
@@ -272,6 +275,13 @@ export function drawPerson(ctx: Ctx, look: PersonLook, pose: PersonPose): void {
   const shirt = look.bare ? look.skin : look.shirt;
   const pants = look.pants;
 
+  // mochila nas costas (atrás do corpo)
+  if (look.bag) {
+    rbox(ctx, -7, -11.2 + breathe, 4.6, 7, 1.8, look.bag, 0.75);
+    rbox(ctx, -7, -11.2 + breathe, 4.6, 2.6, 1.4, shade(look.bag, 0.78), 0.55);
+    rbox(ctx, -6.4, -7.4 + breathe, 3.4, 2.4, 0.8, shade(look.bag, 1.15), 0.5);
+    lin(ctx, -3.4, -10.6, -3.2, -6, shade(look.bag, 0.65), 0.7);
+  }
   // braço de trás
   const farA = pose.moving ? 0.5 * s : 0.12;
   const arm = (shoulderX: number, a: number, color: string): [number, number] => {

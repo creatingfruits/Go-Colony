@@ -443,6 +443,16 @@ export class Hud {
       case 'openChest':
         this.openChest(idx);
         break;
+      case 'bodyPref':
+        if (sel.type === 'colonist') {
+          const c = g.colonists.find((k) => k.id === sel.id);
+          if (c) {
+            c.bodyPref = c.bodyPref === 'auto' ? 'bag' : c.bodyPref === 'bag' ? 'armor' : 'auto';
+            c.equipCheck = 0;
+            this.toast(c.bodyPref === 'bag' ? 'Vai usar bolsa no lugar da armadura (precisa do nível)' : c.bodyPref === 'armor' ? 'Vai usar armadura, sem bolsa' : 'Automático: soldados usam armadura; carregadores, bolsa');
+          }
+        }
+        break;
       case 'releaseBed':
         g.assignBed(idx, null);
         this.toast('Cama liberada');

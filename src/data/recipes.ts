@@ -90,6 +90,9 @@ export const RECIPES: Recipe[] = [
   r('wood_shield', WORKBENCH, { wood: 6 }, { wood_shield: 1 }, 50),
   r('wood_shield_plank', WORKBENCH, { plank: 4 }, { wood_shield: 1 }, 40),
   r('leather_cap', WORKBENCH, { leather: 2, cord: 1 }, { leather_cap: 1 }, 50),
+  r('leather_bag', WORKBENCH, { leather: 3, cord: 2 }, { leather_bag: 1 }, 60),
+  r('backpack', WORKBENCH, { leather: 5, cord: 3, cloth: 2 }, { backpack: 1 }, 100),
+  r('explorer_pack', WORKBENCH, { leather: 6, cord: 4, cloth: 3, ingot: 2 }, { explorer_pack: 1 }, 140),
   r('leather_armor', WORKBENCH, { leather: 4, cord: 2 }, { leather_armor: 1 }, 90),
   // Fornalha
   r('iron_wood', FURNACE, { ore: 2, wood: 2 }, { ingot: 1 }, 70),
