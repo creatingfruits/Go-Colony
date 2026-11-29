@@ -58,6 +58,8 @@ Adicione `?debug=1` à URL para ver FPS e usar `window.__colony`; `?seed=123` mu
 
 Os números foram calibrados com um simulador de combate headless (`src/sim/balance.sim.test.ts`, só roda com `BALANCE=1`; variáveis `BALANCE_SIZES`, `BALANCE_DAY`, `BALANCE_SOLDIERS`, `BALANCE_SEEDS`, `BALANCE_OUT`). Ele lança invasões contra soldados com cada nível de equipamento e contra magos de vários níveis e mede vitórias e mortes. Metas: sem equipamento a primeira invasão custa vidas, couro basta no início, ferro/aço são necessários mais tarde, e um mago vale cerca de um soldado (não mais). Invasores ganham vida/dano com o tempo (`raidScale`), o tamanho da invasão cresce com o tempo, a missão e a colônia, a armadura tem teto de 60%, linhagens raras de magia somam ~9% e ferro/aço/cajados custam mais material e tempo.
 
+Simuladores extras: `src/sim/economy.sim.test.ts` (economia da colônia, `ECON=1`) e `src/sim/village.sim.test.ts` (`VBAL=siege|econ|hostility`: cercos de cada cultura contra esquadras de vários equipamentos, arbitragem de preços e ritmo de ultimatos). Resultados que guiaram os números: aldeias agrícolas e mercantis são fracas, mineradoras médias, arcanas e caçadoras perigosas em força total e militares as mais duras (cerco só depois do dia 10, ~1 a cada 12 dias por aldeia hostil); a aldeia nunca paga mais de 75% do que cobraria pelo mesmo item. Opções de jogo permitem deixar as aldeias pacíficas, normais ou belicosas. Atalhos no PC: espaço (pausa), 1/2/3 (velocidade), R (girar), V (aldeias), L (cartas), Esc.
+
 ## Estrutura
 
 - `src/data/`: itens, receitas, estruturas, plantações, funções (somente dados).
