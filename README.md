@@ -22,20 +22,24 @@ Adicione `?debug=1` à URL para ver FPS e usar `window.__colony`; `?seed=123` mu
 - **Funções fixas e prioridades** por colono (10 funções, 9 tipos de trabalho com prioridade 1–3 ou desligado, e foco temporário).
 - **Comandos diretos**: mande um colono específico guardar um item, levar materiais a uma obra, cortar/minerar/pescar/colher, construir, trabalhar numa bancada, equipar, usar um item, dormir ou ir até um ponto (substituindo ou entrando numa fila).
 - **12 bancadas** (fogueira, bancada de trabalho, serraria, fornalha, forja, cozinha, moinho, tear, curtume, pedreiro, cervejaria, enfermaria), cada uma com suas receitas. Em cada bancada você cria produções: "Fazer N", "Manter N" ou "Sempre".
-- **Cerca de 70 itens** e **75 receitas**, com várias formas de obter o mesmo item (lingotes com madeira, carvão ou carvão vegetal; flechas, tecido, comidas, cerveja…).
-- **10 culturas**, pesca, minério de ferro e carvão, espólios de invasores.
+- **Cerca de 80 itens** e **85 receitas**, com várias formas de obter o mesmo item (lingotes com madeira, carvão ou carvão vegetal; flechas, tecido, comidas, cerveja…).
+- **13 culturas**, pesca, minério de ferro e carvão, espólios de invasores.
 - **Equipamentos com durabilidade**: ferramentas aceleram o trabalho; armas (clava, faca, lança, espada, arco com flechas); armaduras, elmos e escudos; roupas com calor (inverno) e beleza. Tudo se desgasta e quebra.
 - **Construção**: 8 tipos de parede/porta/janela/cerca, 3 pisos, camas de 3 níveis, mesa, cadeira, baú, decoração e iluminação. Colonos levam os materiais até a obra; invasores quebram paredes.
 - **Invasores** de 3 tipos (saqueador, arqueiro, bruto), esquadrão com ponto de encontro, novos colonos quando há camas, missão de campanha, estatísticas e log de eventos.
 - Toque em qualquer coisa para ver propriedades e cancelar/demolir/redirecionar. Feedback visual em todas as ações.
-- Salvamento automático em IndexedDB.
+- **Mapa grande e aberto** (192×160), com biomas, rios com vaus, montanhas e clareiras. A **mina** abre um subsolo separado (cavernas, minérios, cristais, monstros); a câmera mostra um andar por vez (botão ⬇️/⬆️).
+- **Armazenamento**: zonas de estoque com filtro (tudo, comida, materiais, equipamentos) e **baús** com 12 pilhas. Baús perto de estoques guardam o que sobra no chão; baús no quarto do colono são o armário pessoal dele (comida, café, equipamentos). Toque num baú para ver, filtrar e retirar itens.
+- **Vida selvagem e caça** (coelhos, cervos, javalis que revidam), carne e novas receitas, chuva e neve (chuva acelera as plantações), espantalho, eventos aleatórios (viajantes, meteoros, bandos de animais).
+- **Animações por atividade**: carregar nos braços, mexer panela, serrar, tecer, forjar, plantar, comer, conversar.
+- Salvamento automático em IndexedDB (versão 5; saves de versões anteriores não são compatíveis).
 
 ## Estrutura
 
 - `src/data/`: itens, receitas, estruturas, plantações, funções (somente dados).
 - `src/sim/`: simulação pura (mundo, pathfinding, colonos, combate, bancadas, equipamentos, comandos). Sem DOM.
 - `src/render/`: câmera, desenho no canvas e efeitos visuais (partículas, iluminação).
-- `src/art/`: paleta e sprites procedurais (arte original).
+- `src/art/`: arte vetorial procedural (colonos animados, animais, construções, terreno em blocos).
 - `src/ui/`: input touch, HUD, inspeção de objetos e ferramentas.
 - `.claude/skills/`: guias do projeto para o Claude.
 

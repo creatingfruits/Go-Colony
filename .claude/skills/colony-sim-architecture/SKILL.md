@@ -25,3 +25,10 @@ description: Regras de arquitetura para o Go Colony (colony sim estilo RimWorld/
 ## Testes
 - Vitest para `src/sim`. Todo bug de sim ganha um teste que reproduz com seed fixa.
 - Rodar `npm test` e `npm run typecheck` antes de cada commit.
+
+## Armazenamento e itens (v5)
+- Itens soltos ficam em `game.items` (um por tile); itens em baús ficam em `game.chests` (tile → pilhas, até `CHEST_SLOTS`). Use sempre `itemAt`, `takeAt`, `stacks()` e `chestAdd/chestSpace` em vez de ler `items` direto quando a origem puder ser um baú.
+- Baú em quarto de colono (`roomOwner`) é pessoal: fora das contagens da colônia e só acessível ao dono. Baú até 2 tiles de zona de estoque vira baú de estoque (`cache.store`).
+- Filtros de estoque: `zoneCrop` das zonas de estoque e `chestPreset` dos baús guardam o índice de `STOCK_PRESETS`.
+- Animais selvagens são `game.animals` (não `enemies`); a caça é tarefa `hunt` conduzida por `huntStep`, não pela máquina de tarefas.
+- Mudou o formato do estado? Suba `Snapshot.v` e o teste de salvar/carregar.
