@@ -4,7 +4,7 @@ export const SPEED_MULT = [0, 3, 6, 12];
 /** Ticks simulados por segundo real nesta velocidade (pausado conta como 1x, para estimativas). */
 export const ticksPerSecond = (speed: number): number => TICKS_PER_SECOND * SPEED_MULT[Math.max(1, Math.min(3, speed))];
 export const MOVE_TICKS = 4;
-/** Um dia dura 8 minutos a 1x. */
+/** Um dia dura 4800 ticks: cerca de 2 min 40 s a 1x (30 ticks/s), 80 s a 2x e 40 s a 4x. */
 export const DAY_TICKS = 4800;
 export const DAYS_PER_MONTH = 3;
 export const TICKS_PER_MONTH = DAY_TICKS * DAYS_PER_MONTH;

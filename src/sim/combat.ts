@@ -71,7 +71,7 @@ export function spawnEnemy(g: Game, x: number, y: number, kind: EnemyKind = 'rai
 /** Quantos invasores a próxima investida traz. */
 export function raidSize(g: Game): number {
   // Cresce com o tempo, com o nível da missão e com o tamanho da colônia.
-  return 3 + g.mission.level + Math.floor(g.tick / 9600) + Math.floor(g.colonists.length / 3);
+  return 3 + g.mission.level + Math.floor(g.tick / 12000) + Math.floor(g.colonists.length / 4);
 }
 
 export const SIDE_NAME = ['oeste', 'leste', 'norte', 'sul'] as const;

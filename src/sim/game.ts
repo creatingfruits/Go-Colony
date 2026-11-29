@@ -1595,7 +1595,7 @@ export class Game {
     }
     // Uma vez por dia, a sorte depende da atratividade.
     if (this.tick % DAY_TICKS === Math.floor(DAY_TICKS / 2) && this.colonists.length + this.offers.length < this.options.maxColonists) {
-      const chance = Math.max(0.08, Math.min(0.8, (this.attraction() - 15) / 90));
+      const chance = Math.max(0.06, Math.min(0.6, (this.attraction() - 20) / 100));
       if (this.rng.next() < chance) {
         const o = this.makeOffer('wanderer');
         // Com cama livre, o viajante já entra direto.
