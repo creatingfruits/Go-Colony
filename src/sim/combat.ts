@@ -22,9 +22,9 @@ export interface EnemyType {
 }
 
 export const ENEMY_TYPES: Record<EnemyKind, EnemyType> = {
-  raider: { name: 'Saqueador', hp: 25, dmg: [4, 6], cd: 10, range: 1, move: 7, color: '#b03030' },
-  archer: { name: 'Arqueiro', hp: 18, dmg: [3, 5], cd: 14, range: 6, move: 7, color: '#5a7a2a' },
-  brute: { name: 'Bruto', hp: 55, dmg: [8, 11], cd: 14, range: 1, move: 9, color: '#6a3a8a' },
+  raider: { name: 'Saqueador', hp: 32, dmg: [5, 8], cd: 10, range: 1, move: 7, color: '#b03030' },
+  archer: { name: 'Arqueiro', hp: 24, dmg: [4, 6], cd: 14, range: 6, move: 7, color: '#5a7a2a' },
+  brute: { name: 'Bruto', hp: 75, dmg: [10, 14], cd: 14, range: 1, move: 9, color: '#6a3a8a' },
   // Criaturas do subsolo
   spider: { name: 'Aranha das cavernas', hp: 20, dmg: [3, 5], cd: 8, range: 1, move: 3, color: '#3a2a4a' },
   bat: { name: 'Morcego', hp: 10, dmg: [2, 3], cd: 6, range: 1, move: 2, color: '#4a3a5a' },

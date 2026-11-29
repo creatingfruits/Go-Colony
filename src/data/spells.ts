@@ -67,32 +67,32 @@ const sp = (s: Spell): Spell => s;
 
 export const SPELLS: Spell[] = [
   // Fogo
-  sp({ id: 'firebolt', name: 'Dardo de fogo', school: 'attack', element: 'fire', level: 1, cost: 8, cd: 18, range: 8, kind: 'bolt', power: 10, status: { kind: 'burn', ticks: 60, power: 2 }, icon: '🔥', desc: 'Um dardo flamejante que queima o alvo.' }),
-  sp({ id: 'fireball', name: 'Bola de fogo', school: 'attack', element: 'fire', level: 4, cost: 21, cd: 50, range: 8, kind: 'aoe', power: 14, radius: 2, status: { kind: 'burn', ticks: 60, power: 2 }, icon: '☄️', desc: 'Explode em área e incendeia os inimigos.' }),
-  sp({ id: 'inferno', name: 'Inferno', school: 'attack', element: 'fire', level: 7, cost: 39, cd: 100, range: 8, kind: 'aoe', power: 24, radius: 3, status: { kind: 'burn', ticks: 90, power: 3 }, icon: '🌋', desc: 'Uma muralha de chamas devasta uma grande área.' }),
+  sp({ id: 'firebolt', name: 'Dardo de fogo', school: 'attack', element: 'fire', level: 1, cost: 8, cd: 18, range: 8, kind: 'bolt', power: 8, status: { kind: 'burn', ticks: 60, power: 2 }, icon: '🔥', desc: 'Um dardo flamejante que queima o alvo.' }),
+  sp({ id: 'fireball', name: 'Bola de fogo', school: 'attack', element: 'fire', level: 4, cost: 21, cd: 50, range: 8, kind: 'aoe', power: 12, radius: 2, status: { kind: 'burn', ticks: 60, power: 2 }, icon: '☄️', desc: 'Explode em área e incendeia os inimigos.' }),
+  sp({ id: 'inferno', name: 'Inferno', school: 'attack', element: 'fire', level: 7, cost: 39, cd: 100, range: 8, kind: 'aoe', power: 20, radius: 3, status: { kind: 'burn', ticks: 90, power: 3 }, icon: '🌋', desc: 'Uma muralha de chamas devasta uma grande área.' }),
   // Gelo
-  sp({ id: 'frostbolt', name: 'Lança de gelo', school: 'attack', element: 'ice', level: 1, cost: 8, cd: 18, range: 8, kind: 'bolt', power: 9, status: { kind: 'slow', ticks: 80, power: 1 }, icon: '❄️', desc: 'Fere e deixa o alvo lento.' }),
+  sp({ id: 'frostbolt', name: 'Lança de gelo', school: 'attack', element: 'ice', level: 1, cost: 8, cd: 18, range: 8, kind: 'bolt', power: 8, status: { kind: 'slow', ticks: 80, power: 1 }, icon: '❄️', desc: 'Fere e deixa o alvo lento.' }),
   sp({ id: 'freeze', name: 'Congelar', school: 'control', element: 'ice', level: 3, cost: 16, cd: 75, range: 8, kind: 'debuff', power: 0, status: { kind: 'frozen', ticks: 50, power: 1 }, icon: '🧊', desc: 'Prende o inimigo no gelo: ele não age.' }),
-  sp({ id: 'blizzard', name: 'Nevasca', school: 'attack', element: 'ice', level: 6, cost: 34, cd: 112, range: 8, kind: 'aoe', power: 12, radius: 3, status: { kind: 'slow', ticks: 100, power: 1 }, icon: '🌨️', desc: 'Tempestade de gelo que fere e desacelera todos na área.' }),
+  sp({ id: 'blizzard', name: 'Nevasca', school: 'attack', element: 'ice', level: 6, cost: 34, cd: 112, range: 8, kind: 'aoe', power: 10, radius: 3, status: { kind: 'slow', ticks: 100, power: 1 }, icon: '🌨️', desc: 'Tempestade de gelo que fere e desacelera todos na área.' }),
   // Tempestade
-  sp({ id: 'spark', name: 'Faísca', school: 'attack', element: 'storm', level: 1, cost: 6, cd: 12, range: 8, kind: 'bolt', power: 8, chain: true, icon: '⚡', desc: 'Salta para mais um inimigo próximo.' }),
-  sp({ id: 'lightning', name: 'Raio', school: 'attack', element: 'storm', level: 4, cost: 18, cd: 45, range: 9, kind: 'bolt', power: 24, icon: '🌩️', desc: 'Descarga poderosa em um alvo.' }),
+  sp({ id: 'spark', name: 'Faísca', school: 'attack', element: 'storm', level: 1, cost: 6, cd: 12, range: 8, kind: 'bolt', power: 7, chain: true, icon: '⚡', desc: 'Salta para mais um inimigo próximo.' }),
+  sp({ id: 'lightning', name: 'Raio', school: 'attack', element: 'storm', level: 4, cost: 18, cd: 45, range: 9, kind: 'bolt', power: 20, icon: '🌩️', desc: 'Descarga poderosa em um alvo.' }),
   sp({ id: 'haste', name: 'Velocidade', school: 'support', element: 'storm', level: 5, cost: 18, cd: 175, range: 8, kind: 'buffAoe', power: 0, radius: 3, status: { kind: 'haste', ticks: 260, power: 1 }, icon: '💨', desc: 'Aliados próximos se movem muito mais rápido.' }),
-  sp({ id: 'thunderstorm', name: 'Tempestade elétrica', school: 'attack', element: 'storm', level: 7, cost: 39, cd: 112, range: 9, kind: 'aoe', power: 16, radius: 3, status: { kind: 'frozen', ticks: 15, power: 1 }, icon: '⛈️', desc: 'Raios em área que atordoam por um instante.' }),
+  sp({ id: 'thunderstorm', name: 'Tempestade elétrica', school: 'attack', element: 'storm', level: 7, cost: 39, cd: 112, range: 9, kind: 'aoe', power: 14, radius: 3, status: { kind: 'frozen', ticks: 15, power: 1 }, icon: '⛈️', desc: 'Raios em área que atordoam por um instante.' }),
   // Natureza
-  sp({ id: 'thorn', name: 'Espinhos', school: 'attack', element: 'nature', level: 1, cost: 8, cd: 20, range: 7, kind: 'bolt', power: 7, status: { kind: 'root', ticks: 50, power: 1 }, icon: '🌵', desc: 'Espinhos que ferem e prendem o alvo.' }),
+  sp({ id: 'thorn', name: 'Espinhos', school: 'attack', element: 'nature', level: 1, cost: 8, cd: 20, range: 7, kind: 'bolt', power: 6, status: { kind: 'root', ticks: 50, power: 1 }, icon: '🌵', desc: 'Espinhos que ferem e prendem o alvo.' }),
   sp({ id: 'regrowth', name: 'Regeneração', school: 'heal', element: 'nature', level: 2, cost: 13, cd: 62, range: 8, kind: 'buff', power: 0, status: { kind: 'regen', ticks: 160, power: 3 }, icon: '🍃', desc: 'Um aliado recupera vida aos poucos.' }),
   sp({ id: 'entangle', name: 'Raízes', school: 'control', element: 'nature', level: 3, cost: 16, cd: 75, range: 8, kind: 'aoe', power: 0, radius: 2, status: { kind: 'root', ticks: 90, power: 1 }, icon: '🌿', desc: 'Raízes prendem todos os inimigos da área.' }),
   // Luz
-  sp({ id: 'smite', name: 'Luz sagrada', school: 'attack', element: 'light', level: 1, cost: 8, cd: 18, range: 8, kind: 'bolt', power: 9, icon: '✨', desc: 'Raio de luz que fere.' }),
+  sp({ id: 'smite', name: 'Luz sagrada', school: 'attack', element: 'light', level: 1, cost: 8, cd: 18, range: 8, kind: 'bolt', power: 8, icon: '✨', desc: 'Raio de luz que fere.' }),
   sp({ id: 'heal', name: 'Cura', school: 'heal', element: 'light', level: 1, cost: 10, cd: 25, range: 8, kind: 'heal', power: 28, icon: '💚', desc: 'Cura um aliado ferido.' }),
   sp({ id: 'bless', name: 'Benção', school: 'support', element: 'light', level: 3, cost: 16, cd: 175, range: 8, kind: 'buffAoe', power: 0, radius: 3, status: { kind: 'bless', ticks: 300, power: 1 }, icon: '🙏', desc: 'Aliados próximos causam mais dano.' }),
   sp({ id: 'ward', name: 'Escudo de luz', school: 'support', element: 'light', level: 4, cost: 18, cd: 150, range: 8, kind: 'buffAoe', power: 0, radius: 2, status: { kind: 'ward', ticks: 240, power: 1 }, icon: '🛡️', desc: 'Aliados próximos recebem menos dano.' }),
   sp({ id: 'mend', name: 'Cura em grupo', school: 'heal', element: 'light', level: 5, cost: 26, cd: 88, range: 7, kind: 'healAoe', power: 18, radius: 3, icon: '💖', desc: 'Cura todos os aliados na área.' }),
   // Sombra
-  sp({ id: 'shadowbolt', name: 'Dardo sombrio', school: 'attack', element: 'shadow', level: 1, cost: 8, cd: 18, range: 8, kind: 'bolt', power: 10, icon: '🌑', desc: 'Energia sombria que fere.' }),
+  sp({ id: 'shadowbolt', name: 'Dardo sombrio', school: 'attack', element: 'shadow', level: 1, cost: 8, cd: 18, range: 8, kind: 'bolt', power: 8, icon: '🌑', desc: 'Energia sombria que fere.' }),
   sp({ id: 'fear', name: 'Medo', school: 'control', element: 'shadow', level: 3, cost: 16, cd: 75, range: 8, kind: 'aoe', power: 0, radius: 2, status: { kind: 'fear', ticks: 70, power: 1 }, icon: '😱', desc: 'Inimigos da área fogem apavorados.' }),
-  sp({ id: 'drain', name: 'Drenar vida', school: 'attack', element: 'shadow', level: 5, cost: 18, cd: 38, range: 7, kind: 'drain', power: 12, icon: '🩸', desc: 'Fere o inimigo e cura o mago.' }),
+  sp({ id: 'drain', name: 'Drenar vida', school: 'attack', element: 'shadow', level: 5, cost: 18, cd: 38, range: 7, kind: 'drain', power: 10, icon: '🩸', desc: 'Fere o inimigo e cura o mago.' }),
   sp({ id: 'curse', name: 'Maldição', school: 'control', element: 'shadow', level: 6, cost: 21, cd: 100, range: 8, kind: 'debuff', power: 0, status: { kind: 'weak', ticks: 240, power: 1 }, icon: '☠️', desc: 'O inimigo enfraquece e causa muito menos dano.' }),
   // Necromante
   sp({ id: 'raise', name: 'Reanimar', school: 'rare', element: 'arcane', archetype: 'necromancer', level: 2, cost: 23, cd: 125, range: 9, kind: 'raise', power: 0, summon: 'skeleton', duration: 650, icon: '💀', desc: 'Ergue um inimigo morto como esqueleto aliado.' }),

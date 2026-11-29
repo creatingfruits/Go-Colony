@@ -45,7 +45,7 @@ export function focusOf(c: Colonist): number {
   return w ? ITEMS[w.type]?.focus ?? 0 : 0;
 }
 
-const maxManaOf = (c: Colonist, archetype: Archetype): number => 18 + magicLevel(c) * 6 + (archetype !== 'none' ? 6 : 0);
+const maxManaOf = (c: Colonist, archetype: Archetype): number => 16 + magicLevel(c) * 5 + (archetype !== 'none' ? 5 : 0);
 
 /** Transforma o colono num mago (afinidade e linhagem sorteadas, ou forçadas). */
 export function makeMage(g: Game, c: Colonist, force: { affinity?: Element; archetype?: Archetype } = {}): void {
