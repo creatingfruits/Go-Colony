@@ -3,6 +3,7 @@ import { ITEMS, ROLE_ICON, ROLE_NAME } from '../data/defs';
 import { traitOf, TRAIT_INFO } from '../data/traits';
 import { ALLIANCE_COST, CITIZEN_COST, PEACE_COST, dayFlow, forSale, sellPrice, squadPower, strikeOdds, villagePower } from '../sim/diplomacy';
 import { pendingLetters, type Letter } from '../sim/events';
+import { POI_INFO } from '../sim/poi';
 import type { Game } from '../sim/game';
 import { stanceOf, villageLevel, type Village } from '../sim/village';
 import { Tile, SURFACE_H, SURFACE_W } from '../sim/world';
@@ -84,9 +85,13 @@ function mapHtml(g: Game): string {
       return `<button class="wm" style="${pct(v.x, v.y)};background:${c.color};border-color:${st === 'hostile' ? '#ff4040' : st === 'friendly' ? '#4cd964' : '#fff'}" data-act="vopen" data-v="${v.id}" title="${v.name}">${c.icon}</button>`;
     })
     .join('');
+  const pois = g.pois
+    .filter((p) => p.discovered)
+    .map((p) => `<button class="wm poi" style="${pct(p.x, p.y)}" data-act="poigo" data-id="${p.id}" title="${POI_INFO[p.kind].name}">${POI_INFO[p.kind].icon}</button>`)
+    .join('');
   const army = g.enemies.filter((e) => e.village && !e.cave).slice(0, 40).map((e) => `<i class="wd" style="${pct(e.x, e.y)}"></i>`).join('');
   const me = `<button class="wm home" style="${pct(g.colony.x, g.colony.y)}" data-act="vhome" title="Sua colônia">🏠</button>`;
-  return `<div class="worldmap"><img src="${worldMapImage(g)}" alt="Mapa" />${army}${marks}${me}</div>`;
+  return `<div class="worldmap"><img src="${worldMapImage(g)}" alt="Mapa" />${army}${pois}${marks}${me}</div>`;
 }
 
 // ------------------------------------------------------------------ lista e ficha
@@ -109,6 +114,18 @@ export function villagesHtml(g: Game): string {
     <p class="hint">Marcadores mostram as aldeias descobertas (borda verde = amiga, vermelha = hostil). ${unknown > 0 ? `Há ${unknown} aldeia(s) ainda desconhecida(s): explore o mapa com seus colonos ou arraste a câmera.` : 'Você conhece todas as aldeias.'}</p>
     <div class="row"><span>🪙 Moedas</span><b>${g.gold}</b></div>
     ${rows || '<p class="hint">Nenhuma aldeia descoberta ainda.</p>'}
+    ${(() => {
+      const places = g.pois.filter((p) => p.discovered).sort((a, b) => Math.hypot(a.x - g.colony.x, a.y - g.colony.y) - Math.hypot(b.x - g.colony.x, b.y - g.colony.y));
+      if (!places.length) return `<div class="sec">Lugares</div><p class="hint">Há ${g.pois.length} lugares misteriosos pelo mapa (santuários, ruínas, covis...). Explore para descobri-los.</p>`;
+      return `<div class="sec">Lugares descobertos (${places.length}/${g.pois.length})</div>${places
+        .map((p) => {
+          const i = POI_INFO[p.kind];
+          const d = Math.round(Math.hypot(p.x - g.colony.x, p.y - g.colony.y));
+          const st = p.kind === 'bandits' ? (p.done ? 'destruído' : 'perigoso') : ['ruins', 'camp', 'caravan', 'traveler'].includes(p.kind) ? (p.done ? 'explorado' : 'inexplorado') : g.tick < p.cooldown ? 'descansando' : 'pronto';
+          return `<button class="vrow" data-act="poigo" data-id="${p.id}"><span class="vic">${i.icon}</span><span class="vtx"><b>${i.name}</b><small>${st} · ${d} tiles</small></span></button>`;
+        })
+        .join('')}`;
+    })()}
     <p class="hint">${dep} aldeia(s) com comércio. Toque numa aldeia para negociar, fazer amizade ou declarar guerra.</p>`;
 }
 

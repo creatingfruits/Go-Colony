@@ -25,6 +25,8 @@ import { CHEST_SLOTS, STOCK_PRESETS } from '../sim/storage';
 import { SEAT_BONUS } from '../sim/game';
 import { CHAIR_ID, BALLISTA_ID, BOARD_ID, GATES, POST_ID, SPIKES_ID, TOWER_ID } from '../data/structs';
 import { Tile } from '../sim/world';
+import { POI_INFO, poiById } from '../sim/poi';
+import { DAY_TICKS } from '../sim/common';
 import { CULTURES, STANCE_ICON, STANCE_NAME } from '../data/villages';
 import { stanceOf } from '../sim/village';
 import { TRAIT_INFO, traitOf } from '../data/traits';
@@ -206,6 +208,22 @@ function tileCard(game: Game, idx: number): Card {
 
   // Terreno de aldeia: só dá para olhar. Nada de baús, camas, bancadas ou ordens.
   const vid = game.villageAt[idx];
+  if (vid >= 100) {
+    const poi = poiById(game, vid);
+    if (poi) {
+      const info = POI_INFO[poi.kind];
+      const lines: Array<[string, string]> = [];
+      if (poi.discovered) {
+        lines.push(['Lugar', info.intro]);
+        if (poi.kind === 'bandits') lines.push(['Situação', poi.done ? 'Destruído' : 'Bandidos armados guardam o local']);
+        else if (['ruins', 'camp', 'caravan', 'traveler'].includes(poi.kind)) lines.push(['Situação', poi.done ? 'Já explorado' : 'Inexplorado: pode ter surpresas']);
+        else if (game.tick < poi.cooldown) lines.push(['Disponível', `de novo em ${Math.ceil((poi.cooldown - game.tick) / (DAY_TICKS / 24))} h`]);
+        else lines.push(['Situação', 'Pronto para ser visitado']);
+      } else lines.push(['Lugar', 'Algo estranho... nunca estivemos aqui.']);
+      lines.push(['Posição', `${poi.x}, ${poi.y}`]);
+      return { title: poi.discovered ? info.name : 'Lugar misterioso', icon: poi.discovered ? info.icon : '❔', lines, actions: poi.discovered ? [{ label: '🎯 Mandar colono explorar…', act: 'send' }] : [] };
+    }
+  }
   if (vid !== 0) {
     const v = game.villages[vid - 1];
     const def = struct ? buildable(struct) : null;

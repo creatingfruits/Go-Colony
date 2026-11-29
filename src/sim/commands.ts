@@ -1,4 +1,5 @@
 import { CROPS, ITEMS, STRUCTS, buildable, isGear } from '../data/defs';
+import { POI_INFO, poiById } from './poi';
 import { FLOOR_BASE } from '../data/structs';
 import { startCraftAt } from './craft';
 import type { Game } from './game';
@@ -23,6 +24,12 @@ export function commandOptions(g: Game, c: Colonist, idx: number): CommandOption
   const x = idx % w.width;
   const y = Math.floor(idx / w.width);
   const out: CommandOption[] = [];
+  if (g.villageAt[idx] >= 100) {
+    // Pontos de interesse: dá para mandar um colono explorar (efeito acontece ao chegar perto do centro).
+    const poi = poiById(g, g.villageAt[idx]);
+    if (poi?.discovered) out.push({ label: `Explorar: ${POI_INFO[poi.kind].name}`, cmd: { k: 'move', x: poi.x, y: poi.y + 1 } });
+    return out;
+  }
   if (g.villageAt[idx] !== 0) return out; // nada de aldeias se comanda (camas, bancadas, baús, lavouras)
   const item = g.items.get(idx);
 

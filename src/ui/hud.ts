@@ -726,6 +726,13 @@ export class Hud {
           this.camera.centerOn(g.colony.x, g.colony.y, v.w, v.h);
           this.closeModal();
         },
+        poigo: (d) => {
+          const poi = g.pois.find((k) => k.id === Number(d.id));
+          if (!poi) return;
+          const vw = this.view();
+          this.camera.centerOn(poi.x, poi.y, vw.w, vw.h);
+          this.closeModal();
+        },
         vgo: (d) => {
           const v = vil(d);
           if (!v) return;
@@ -1536,7 +1543,7 @@ export class Hud {
   /** Faixa de alerta de invasão (com contagem), vinheta vermelha, aviso sonoro. */
   private updateAlerts(): void {
     const g = this.game;
-    const foes = g.enemies.filter((e) => !e.cave).length;
+    const foes = g.enemies.filter((e) => !e.cave && !e.poi).length;
     let html = '';
     let cls = '';
     if (g.raid?.phase === 'warning') {

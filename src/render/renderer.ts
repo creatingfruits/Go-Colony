@@ -25,6 +25,7 @@ import {
 import { settings } from '../ui/settings';
 import { CULTURES } from '../data/villages';
 import { LAND_X, LAND_Y } from '../sim/village';
+import { POI_INFO } from '../sim/poi';
 import type { Npc } from '../sim/npc';
 import { CROPS, ITEMS, STRUCTS, type ItemType } from '../data/defs';
 import { ELEMENT_INFO, MINIONS } from '../data/spells';
@@ -552,6 +553,13 @@ export class Renderer {
       notes.push([`${CULTURES[v.culture].icon} ${v.name}`, v.x * TILE + 8, (v.y - 5) * TILE]);
     }
 
+    // Nomes dos lugares descobertos.
+    for (const p of game.pois) {
+      if (!p.discovered || cave) continue;
+      if (p.x < x0 - 6 || p.x > x1 + 6 || p.y < y0 - 6 || p.y > y1 + 6) continue;
+      notes.push([`${POI_INFO[p.kind].icon} ${POI_INFO[p.kind].name}`, p.x * TILE + 8, (p.y - 5) * TILE]);
+    }
+
     // ----- espaço de tela
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawLighting(hourOf(game.tick), lights, scale, ox, oy, T, cave);
@@ -1072,7 +1080,7 @@ export class Renderer {
       points.push([wx * scale - ox, wy * scale - oy, '#ffb020', 0]);
     } else {
       let shown = 0;
-      const foes = game.enemies.filter((e) => !e.cave).sort((a, b) => a.x - b.x);
+      const foes = game.enemies.filter((e) => !e.cave && !e.poi).sort((a, b) => a.x - b.x);
       for (const e of foes) {
         const px = (e.x * TILE + 8) * scale - ox;
         const py = (e.y * TILE + 8) * scale - oy;

@@ -199,7 +199,7 @@ export function killEnemy(g: Game, e: Enemy): void {
     if (g.rng.next() < 0.18) g.placeItem(e.kind === 'archer' ? 'bow' : e.kind === 'brute' ? 'club' : 'knife', 1, e.x, e.y, Math.floor((ITEMS.club.dur ?? 80) * 0.5));
     if (e.kind === 'archer' && g.rng.next() < 0.5) g.placeItem('arrow', 3 + g.rng.int(5), e.x, e.y);
   }
-  if (!e.cave && !g.enemies.some((k) => !k.cave)) g.log('O ataque foi repelido!', 'good');
+  if (!e.cave && !e.poi && !g.enemies.some((k) => !k.cave && !k.poi)) g.log('O ataque foi repelido!', 'good');
 }
 
 /** Colono ataca (corpo a corpo ou à distância) ou se aproxima do invasor. */

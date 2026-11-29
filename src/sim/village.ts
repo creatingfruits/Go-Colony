@@ -98,9 +98,9 @@ export const villageStrength = (v: Village): number => Math.round(v.guards * (1 
 
 export const villageLevel = (v: Village): number => Math.min(5, Math.floor(v.built / 5));
 
-const STRUCT_ID: Record<string, number> = {};
+export const STRUCT_ID: Record<string, number> = {};
 for (const s of Object.values(STRUCTS)) STRUCT_ID[s.key] = s.id;
-const FLOOR_ID: Record<string, number> = {};
+export const FLOOR_ID: Record<string, number> = {};
 for (const f of Object.values(FLOORS)) FLOOR_ID[f.key] = f.id;
 
 // ------------------------------------------------------------------ construção no mapa

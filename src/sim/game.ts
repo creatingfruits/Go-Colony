@@ -28,6 +28,7 @@ import {
 import { MINE_ENTRANCE, STAIRS, TABLE_ID, BLOCKS } from '../data/structs';
 import { traitRate } from './traits';
 import { updateNpcs, type Npc } from './npc';
+import { createPois, updatePois, type Poi } from './poi';
 import type { LedgerEntry } from './diplomacy';
 import { updateEvents, type Letter } from './events';
 import { startVillageSiege, villageRaidStep } from './siege';
@@ -247,6 +248,8 @@ export class Game {
   /** Cartas de aldeias e represálias agendadas. */
   letters: Letter[] = [];
   grudges: Array<{ village: number; at: number; power: number }> = [];
+  /** Lugares para descobrir espalhados pelo mapa. */
+  pois: Poi[] = [];
   /** Cartas de primeiro contato a enviar (depois de descobrir a aldeia). */
   pendingGreetings: Array<{ village: number; at: number }> = [];
   npcs: Npc[] = [];
@@ -305,6 +308,7 @@ export class Game {
       this.spawnStartItems();
       populateWildlife(this);
       createVillages(this);
+      createPois(this);
       this.log('Colônia foi fundada!', 'good');
       this.log('Início da época de plantio!', 'info');
     }
@@ -1261,6 +1265,7 @@ export class Game {
     updateVillages(this);
     updateNpcs(this);
     updateEvents(this);
+    updatePois(this);
   }
 
   /**
@@ -1273,7 +1278,7 @@ export class Game {
       this.nextRaid = Math.max(this.nextRaid, this.tick + RAID_WARNING_TICKS + 600);
       return;
     }
-    const surfaceFoes = this.enemies.filter((e) => !e.cave).length;
+    const surfaceFoes = this.enemies.filter((e) => !e.cave && !e.poi).length;
     // Cercos e represálias de aldeias (têm fluxo próprio: cerco, ultimato, ataque).
     if (!this.raid && this.grudges.length > 0 && this.grudges[0].at <= this.tick) {
       const k = this.grudges.shift()!;
@@ -3582,6 +3587,7 @@ export class Game {
       ledger: structuredClone(this.ledger),
       letters: structuredClone(this.letters),
       grudges: structuredClone(this.grudges),
+      pois: structuredClone(this.pois),
       villageAt: this.villageAt.slice(),
       vrng: this.vrng.state,
       chests: [...this.chests].map(([i, list]) => [i, list.map((it) => ({ ...it }))]),
@@ -3674,6 +3680,7 @@ export class Game {
     this.ledger = structuredClone(s.ledger ?? []);
     this.letters = structuredClone(s.letters ?? []);
     this.grudges = structuredClone(s.grudges ?? []);
+    this.pois = structuredClone(s.pois ?? []);
     if (s.villageAt) this.villageAt.set(s.villageAt);
     this.vrng = new Random(s.vrng ?? 1);
     this.chests = new Map(s.chests.map(([i, list]) => [i, list.map((it) => ({ ...it }))]));

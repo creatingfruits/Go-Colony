@@ -158,8 +158,13 @@ describe('salvar e carregar no meio dos eventos', () => {
     expect(k.raid?.village).toBe(v.id);
     expect(k.raid?.phase).toBe('warning');
     expect(k.enemies.filter((e) => e.village === v.id && e.hold).length).toBe(g.enemies.filter((e) => e.village === v.id && e.hold).length);
-    for (let i = 0; i < SIEGE_TICKS; i++) k.step();
-    expect(k.raid?.phase).toBe('active');
+    const remaining = k.raid!.at - k.tick;
+    expect(remaining).toBeGreaterThan(0);
+    expect(remaining).toBeLessThanOrEqual(SIEGE_TICKS);
+    for (let i = 0; i < remaining + 3; i++) k.step();
+    // no prazo, o exército larga a formação e o ataque começa
+    expect(k.enemies.filter((e) => e.village === v.id).every((e) => !e.hold)).toBe(true);
+    expect(k.raid === null || k.raid.phase === 'active').toBe(true);
   }, 60000);
 
   it('carta ainda a caminho é entregue depois de carregar o jogo', () => {

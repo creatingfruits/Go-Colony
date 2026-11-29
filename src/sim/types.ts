@@ -2,6 +2,7 @@ import type { Role, Skill, WorkType } from '../data/defs';
 import type { Village } from './village';
 import type { LedgerEntry } from './diplomacy';
 import type { Letter } from './events';
+import type { Poi } from './poi';
 import type { GearSlot, ItemType } from '../data/items';
 
 export type TaskKind =
@@ -349,6 +350,8 @@ export interface Enemy {
   pow?: number;
   /** Soldado de uma aldeia (id). */
   village?: number;
+  /** Bandido de um covil (id do ponto de interesse). */
+  poi?: number;
   /** Cerco: fica parado neste ponto até o prazo. */
   hold?: { x: number; y: number; until: number };
 }
@@ -444,6 +447,7 @@ export interface Snapshot {
   ledger?: LedgerEntry[];
   letters?: Letter[];
   grudges?: Array<{ village: number; at: number; power: number }>;
+  pois?: Poi[];
   villageAt?: Uint8Array;
   vrng?: number;
   mineAccess?: MineAccess;
