@@ -251,6 +251,8 @@ export class Game {
   pendingGreetings: Array<{ village: number; at: number }> = [];
   npcs: Npc[] = [];
   npcsOf = new Set<number>();
+  /** Árvores e pedras perto de cada aldeia (cache temporário para os aldeões). */
+  treeCache = new Map<number, { at: number; list: number[] }>();
   activeVillages = new Set<number>();
   /** Ponto que o jogador está vendo (tiles); as aldeias perto dele ficam ativas. */
   viewer: { x: number; y: number } | null = null;
@@ -3661,6 +3663,9 @@ export class Game {
       v.gold ??= 60;
       v.caravanUntil ??= -1;
       v.lastRaid ??= -99999;
+      v.festivalUntil ??= -1;
+      v.lastFestival ??= -99999;
+      v.gates ??= [];
       v.points ??= [];
       v.wars ??= [];
       v.rel ??= [];

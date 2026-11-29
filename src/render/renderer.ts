@@ -946,19 +946,20 @@ export class Renderer {
       ...(armed && v.tier > 0 ? { armor: metal, helmet: v.tier > 1 ? metal : undefined, shield: v.tier > 1 ? metal : undefined } : {}),
     });
     if (n.kind === 'merchant') look.bag = '#c89a5a';
-    const heldIcon = armed ? (def.guardRole === 'hunter' ? { icon: 'bow', color: '#a8743c' } : def.guardRole === 'mage' ? { icon: 'staff', color: '#8a5ad8' } : { icon: v.tier >= 2 ? 'sword' : 'spear', color: v.tier >= 2 ? '#aab4bf' : '#a8743c' }) : n.act === 'stoke' ? { icon: 'hammer', color: '#8e939c' } : null;
+    const heldIcon = n.act === 'chop' ? { icon: 'axe', color: '#8e939c' } : n.act === 'mine' ? { icon: 'pickaxe', color: '#8e939c' } : armed ? (def.guardRole === 'hunter' ? { icon: 'bow', color: '#a8743c' } : def.guardRole === 'mage' ? { icon: 'staff', color: '#8a5ad8' } : { icon: v.tier >= 2 ? 'sword' : 'spear', color: v.tier >= 2 ? '#aab4bf' : '#a8743c' }) : n.act === 'stoke' ? { icon: 'hammer', color: '#8e939c' } : null;
     const pose: PersonPose = {
       facing: n.facing,
       walk: (n.t + ((n.x + n.y) & 1)) * Math.PI,
       moving,
       swing: 1.2 + Math.sin(T * 9 + n.id) * 0.7,
-      working: !moving && !!n.act && n.act !== 'talk' && n.act !== 'meditate',
+      working: !moving && !!n.act && n.act !== 'talk' && n.act !== 'meditate' && n.act !== 'carry',
       fighting: false,
-      lying: false,
+      lying: !!n.lying && !moving,
       t: T + n.id,
       held: heldIcon,
       flash: false,
-      act: (moving ? null : n.act) as PersonAct | null,
+      act: (moving ? null : n.act === 'chop' || n.act === 'mine' || n.act === 'observe' ? null : n.act) as PersonAct | null,
+      ...(n.carry ? { carry: itemSprite(n.carry), carryBig: n.carry === 'wood' || n.carry === 'stone' } : {}),
     };
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     ctx.beginPath();

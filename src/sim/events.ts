@@ -1,7 +1,7 @@
 import { CULTURES, STANCE_ICON, STANCE_NAME } from '../data/villages';
 import { ITEMS } from '../data/defs';
 import { traitOf } from '../data/traits';
-import { DAY_TICKS, manhattan } from './common';
+import { DAY_TICKS, hourOf, manhattan } from './common';
 import { addRelation, ledger, squadPower, villagePower } from './diplomacy';
 import type { Game } from './game';
 import { moveAlong, spawnNpc, type Npc } from './npc';
@@ -392,6 +392,16 @@ function maybeLetter(g: Game, v: Village): void {
   void foodLow;
 }
 
+/** Festas: de tempos em tempos, a aldeia inteira se reúne na praça ao entardecer. */
+function maybeFestival(g: Game, v: Village): void {
+  // Só decide ao entardecer (18h), a cada 5 dias no mínimo.
+  if (Math.abs(hourOf(g.tick) - 18) > 0.05 || g.tick - v.lastFestival < DAY_TICKS * 5 || v.festivalUntil > g.tick || v.war || g.vrng.next() > 0.3) return;
+  v.lastFestival = g.tick;
+  v.festivalUntil = g.tick + Math.round(DAY_TICKS / 6);
+  v.prosperity = Math.min(1.4, v.prosperity + 0.05);
+  if (v.discovered) g.log(`🎉 ${CULTURES[v.culture].icon} ${v.name} faz uma festa na praça esta noite!`, 'info');
+}
+
 /** Aldeia generosa ajuda sozinha uma colônia que passa fome (sem pedir nada em troca). */
 function maybeGift(g: Game, v: Village): void {
   if (!v.discovered || stanceOf(v) !== 'friendly' || g.tick - v.lastGift < DAY_TICKS * 1.5) return;
@@ -612,6 +622,7 @@ export function updateEvents(g: Game): void {
   if (g.tick % quarter === 0 && g.tick > 0) {
     for (const v of g.villages) {
       relationTick(g, v);
+      maybeFestival(g, v);
       maybeLetter(g, v);
       maybeGift(g, v);
       maybeScout(g, v);

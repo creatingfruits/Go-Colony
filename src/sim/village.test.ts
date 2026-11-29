@@ -200,7 +200,8 @@ describe('aldeias: propriedade e interação', () => {
   it('desenvolvem-se mesmo longe do jogador e, ao chegar perto, a vila mostra o que cresceu', () => {
     const g = new Game(920);
     g.options.raids = 'off';
-    const v = g.villages[0];
+    // a aldeia mais distante da colônia: garante que ninguém a está simulando
+    const v = [...g.villages].sort((a, b) => Math.hypot(b.x - g.colony.x, b.y - g.colony.y) - Math.hypot(a.x - g.colony.x, a.y - g.colony.y))[0];
     for (const c of g.colonists) c.x = c.fx = Math.round(g.colony.x);
     const b0 = v.built;
     const pop0 = v.pop;
@@ -256,4 +257,146 @@ describe('saves antigos de aldeias', () => {
     }
     for (let i = 0; i < 400; i++) k.step();
   });
+});
+
+import { unreachablePoints } from './village';
+
+describe('geração: tudo na aldeia é alcançável', () => {
+  it('todos os pontos de visita (portas, campos, oficinas) são alcançáveis a partir da praça, em várias sementes', () => {
+    for (const seed of [920, 7, 31337]) {
+      const g = new Game(seed);
+      expect(g.villages.length).toBeGreaterThanOrEqual(6);
+      for (const v of g.villages) {
+        const bad = unreachablePoints(g, v);
+        expect(bad, `${seed}:${v.name}`).toHaveLength(0);
+        // o terreno do centro é todo caminhável: sem pedra nem água dentro da muralha
+        for (let dy = -20; dy <= 20; dy++) for (let dx = -22; dx <= 22; dx++) {
+          if ((dx * dx) / (24 * 24) + (dy * dy) / (22 * 22) > 1) continue;
+          const i = g.world.index(v.x + dx, v.y + dy);
+          if (g.world.structure[i] === 0 && !g.world.trees[i]) expect([2, 3, 5]).not.toContain(g.world.tiles[i]);
+        }
+      }
+    }
+  }, 120000);
+
+  it('depois de crescer sozinha por semanas, a aldeia continua toda alcançável e com ruas', () => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    for (let i = 0; i < 4800 * 20; i++) {
+      g.step();
+      if (i % 100 === 0) for (const c of g.colonists) c.hunger = 100;
+    }
+    for (const v of g.villages) {
+      expect(unreachablePoints(g, v)).toHaveLength(0);
+      let roads = 0;
+      for (let dy = -22; dy <= 22; dy++) for (let dx = -24; dx <= 24; dx++) if (g.world.floor[g.world.index(v.x + dx, v.y + dy)] && g.world.structure[g.world.index(v.x + dx, v.y + dy)] === 0) roads++;
+      expect(roads).toBeGreaterThan(20);
+    }
+  }, 300000);
+});
+
+describe('vida cotidiana nas aldeias', () => {
+  const observe = (culture: string, days: number) => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    const v = g.villages.find((k) => k.culture === culture)!;
+    v.pop = 40;
+    for (let i = 0; i < 4800 * 4; i++) g.step(); // algumas construções e plantações
+    g.viewer = { x: v.x, y: v.y };
+    const acts = new Set<string>();
+    const carry = new Set<string>();
+    const jobs = new Set<string>();
+    let lyingNight = 0;
+    let folkNight = 0;
+    const cropStates = new Set<number>();
+    const trees0 = nearbyTrees(g, v);
+    for (let i = 0; i < Math.round(4800 * days); i++) {
+      g.step();
+      for (const c of g.colonists) c.hunger = 100;
+      for (const f of v.fields) cropStates.add(g.world.crop[f] === 0 ? 0 : g.world.growth[f] < 200 ? 1 : 2);
+      if (i % 40 === 0) {
+        const h = ((g.tick % 4800) / 4800) * 24 + 6;
+        for (const n of g.npcs) {
+          if (n.village !== v.id || n.kind !== 'villager') continue;
+          if (n.act) acts.add(n.act);
+          if (n.carry) carry.add(n.carry);
+          if (n.job) jobs.add(n.job);
+          if (h % 24 >= 0.5 && h % 24 < 4) {
+            folkNight++;
+            if (n.lying) lyingNight++;
+          }
+        }
+      }
+    }
+    return { g, v, acts, carry, jobs, lyingNight, folkNight, cropStates, trees0, trees1: nearbyTrees(g, v) };
+  };
+  const nearbyTrees = (g: Game, v: { x: number; y: number }): number => {
+    let n = 0;
+    for (let y = v.y - 30; y <= v.y + 28; y++) for (let x = v.x - 36; x <= v.x + 36; x++) if (g.world.trees[g.world.index(x, y)]) n++;
+    return n;
+  };
+
+  it('aldeia agrícola: plantam, colhem, cortam madeira, cozinham e dormem à noite', () => {
+    const r = observe('farming', 1.6);
+    expect(r.acts.has('bend')).toBe(true); // lavoura
+    expect(r.carry.has('wood') || r.carry.has('potato') || r.carry.has('wheat') || r.carry.size > 0).toBe(true);
+    expect(r.jobs.size).toBeGreaterThanOrEqual(3);
+    expect(r.folkNight).toBeGreaterThan(0);
+    expect(r.lyingNight / r.folkNight).toBeGreaterThan(0.4); // a maioria dorme de madrugada
+    expect(r.cropStates.size).toBeGreaterThanOrEqual(2); // a lavoura muda de estado (planta/cresce)
+  }, 120000);
+
+  it('lenhadores derrubam árvores de verdade e entregam madeira; a mata é renovada', () => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    const v = g.villages.find((k) => k.culture === 'hunters') ?? g.villages[0];
+    v.pop = 40;
+    v.stock.wood = 0;
+    g.viewer = { x: v.x, y: v.y };
+    let breaks = 0;
+    for (let i = 0; i < 4800 * 2; i++) {
+      g.step();
+      for (const c of g.colonists) c.hunger = 100;
+      if (g.fx.length) {
+        breaks += g.fx.filter((e) => e.k === 'break' && e.mat === 'wood').length;
+        g.fx.length = 0;
+      }
+    }
+    expect(breaks).toBeGreaterThan(0);
+    expect(v.stock.wood).toBeGreaterThan(0);
+  }, 120000);
+
+  it('mineiros quebram pedra perto da aldeia', () => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    const v = g.villages.find((k) => k.culture === 'mining') ?? g.villages[0];
+    v.pop = 40;
+    g.viewer = { x: v.x, y: v.y };
+    let breaks = 0;
+    for (let i = 0; i < 4800 * 2; i++) {
+      g.step();
+      for (const c of g.colonists) c.hunger = 100;
+      if (g.fx.length) {
+        breaks += g.fx.filter((e) => e.k === 'break' && e.mat === 'stone').length;
+        g.fx.length = 0;
+      }
+    }
+    expect(breaks).toBeGreaterThan(0);
+  }, 120000);
+
+  it('em festa, a aldeia se reúne na praça ao entardecer', () => {
+    const g = new Game(920);
+    g.options.raids = 'off';
+    const v = g.villages[0];
+    v.pop = 30;
+    g.viewer = { x: v.x, y: v.y };
+    // adianta até pouco antes das 18h do dia 3 e força a festa
+    for (let i = 0; i < 4800 * 2 + 2300; i++) g.step();
+    v.festivalUntil = g.tick + 800;
+    for (let i = 0; i < 700; i++) g.step();
+    const plaza = v.points.filter(([, k]) => k === 'plaza' || k === 'market').map(([t]) => [t % g.world.width, Math.floor(t / g.world.width)]);
+    const folk = g.npcs.filter((n) => n.village === v.id && n.kind === 'villager');
+    const near = folk.filter((n) => plaza.some(([x, y]) => Math.hypot(n.x - x, n.y - y) < 8)).length;
+    expect(near).toBeGreaterThanOrEqual(Math.ceil(folk.length * 0.5));
+  }, 120000);
 });

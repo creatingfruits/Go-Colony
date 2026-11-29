@@ -5,6 +5,7 @@ import { CROPS } from '../data/crops';
 import { DAY_TICKS } from './common';
 import type { Game } from './game';
 import { Random } from './rng';
+import { findPath, pathPolicy } from './pathfinding';
 import { CENTER_X, CENTER_Y, SURFACE_H, SURFACE_W, Tile } from './world';
 
 /**
@@ -53,6 +54,8 @@ export interface Village {
   wars: number[];
   fields: number[];
   towers: number[];
+  /** Tiles logo fora de cada portão da muralha (ligam a vila ao mundo). */
+  gates: number[];
   /** Pontos onde os aldeões vão (tile, tipo: house, field, plaza, market, tower, work:<chave>, barracks...). */
   points: Array<[number, string]>;
   houses: number;
@@ -65,6 +68,9 @@ export interface Village {
   lastScout: number;
   /** Último cerco/ataque contra a colônia. */
   lastRaid: number;
+  /** Festa na aldeia até este tick (-1 = sem festa) e quando foi a última. */
+  festivalUntil: number;
+  lastFestival: number;
   /** Total negociado com a colônia (em moedas). */
   trade: number;
 }
@@ -100,10 +106,33 @@ for (const f of Object.values(FLOORS)) FLOOR_ID[f.key] = f.id;
 // ------------------------------------------------------------------ construção no mapa
 
 class Builder {
+  /** Tiles alterados neste passo (índice, dono anterior): permite desfazer uma expansão inalcançável. */
+  touched: Array<[number, number]> = [];
+
   constructor(
     private g: Game,
     private v: Village,
   ) {}
+
+  private mark(i: number): void {
+    this.touched.push([i, this.g.villageAt[i]]);
+  }
+
+  /** Desfaz o que o passo construiu (estruturas, pisos, plantações e a marca de dono). */
+  undo(): void {
+    const w = this.g.world;
+    for (const [i, owner] of this.touched) {
+      w.structure[i] = 0;
+      w.anchor[i] = 0;
+      w.rot[i] = 0;
+      w.floor[i] = 0;
+      w.crop[i] = 0;
+      w.growth[i] = 0;
+      this.g.villageAt[i] = owner;
+      this.g.changed.push(i);
+    }
+    this.touched = [];
+  }
 
   private ok(x: number, y: number): boolean {
     return x >= 2 && y >= 2 && x < SURFACE_W - 2 && y < SURFACE_H - 2;
@@ -126,6 +155,7 @@ class Builder {
           world.tiles[i] = Tile.Grass;
           this.g.changed.push(i);
         }
+        this.mark(i);
         this.g.villageAt[i] = this.v.id;
       }
     }
@@ -136,6 +166,7 @@ class Builder {
     const id = FLOOR_ID[key];
     if (!id) return;
     const i = this.g.world.index(x, y);
+    this.mark(i);
     this.g.world.floor[i] = id;
     this.g.changed.push(i);
   }
@@ -157,6 +188,7 @@ class Builder {
     }
     const ref = tiles[0];
     for (const i of tiles) {
+      this.mark(i);
       world.structure[i] = id;
       world.anchor[i] = tiles.length > 1 ? ref + 1 : 0;
       world.rot[i] = tiles.length > 1 && rot ? 1 : 0;
@@ -382,6 +414,22 @@ function wallSide(b: Builder, g: Game, v: Village, side: string): void {
     if (g.villageAt[i] !== 0 && g.villageAt[i] !== v.id) return;
     g.villageAt[i] = v.id;
     b.struct(gate ? (wall === 'battlement' || wall === 'wall_stone' ? 'gate_iron' : 'gate_wood') : wall, x, y);
+    if (gate) {
+      // Passagem livre dos dois lados do portão e rua até a praça.
+      const dx = side === 'w' ? -1 : side === 'e' ? 1 : 0;
+      const dy = side === 'n' ? -1 : side === 's' ? 1 : 0;
+      carve(g, x + dx, y + dy, x + dx * 5, y + dy * 5);
+      v.gates.push(world.index(x + dx * 5, y + dy * 5));
+      carve(g, x - dx, y - dy, x - dx * 3, y - dy * 3);
+      connect(g, v, world.index(x - dx, y - dy), 1e9);
+      for (let k = 0; k < 4; k++) {
+        const o = world.index(x + dx * (k + 1), y + dy * (k + 1));
+        if (world.structure[o] === 0 && world.floor[o] === 0) {
+          world.floor[o] = FLOOR_ID.floor_stone;
+          g.changed.push(o);
+        }
+      }
+    }
   };
   if (side === 'n' || side === 's') {
     const y = v.y + (side === 'n' ? -RING_Y : RING_Y);
@@ -390,6 +438,114 @@ function wallSide(b: Builder, g: Game, v: Village, side: string): void {
     const x = v.x + (side === 'w' ? -RING_X : RING_X);
     for (let y = v.y - RING_Y; y <= v.y + RING_Y; y++) put(x, y, y === v.y);
   }
+}
+
+
+// ------------------------------------------------------------------ terreno, ruas e acesso
+
+/** Nivela o terreno da aldeia: montanhas viram terra e lagos viram grama dentro e ao redor da muralha. */
+function flattenSite(g: Game, v: Village): void {
+  const w = g.world;
+  const rx = RING_X + 3;
+  const ry = RING_Y + 3;
+  for (let dy = -ry; dy <= ry; dy++) {
+    for (let dx = -rx; dx <= rx; dx++) {
+      if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) > 1) continue;
+      const x = v.x + dx;
+      const y = v.y + dy;
+      if (x < 2 || y < 2 || x >= SURFACE_W - 2 || y >= SURFACE_H - 2) continue;
+      const i = w.index(x, y);
+      const t = w.tiles[i];
+      if (t === Tile.Stone) {
+        w.tiles[i] = Tile.Dirt;
+        w.ore[i] = 0;
+        g.changed.push(i);
+      } else if (t === Tile.Water || t === Tile.Shallow) {
+        w.tiles[i] = Tile.Grass;
+        g.changed.push(i);
+      }
+    }
+  }
+}
+
+/** Abre caminho (aterra pedra/água, tira árvores) em linha reta de um ponto ao outro, em L. */
+function carve(g: Game, ax: number, ay: number, bx: number, by: number): void {
+  const w = g.world;
+  const clear = (x: number, y: number): void => {
+    if (!w.inBounds(x, y)) return;
+    const i = w.index(x, y);
+    w.trees[i] = 0;
+    const t = w.tiles[i];
+    if (t === Tile.Stone || t === Tile.Water || t === Tile.Shallow) {
+      w.tiles[i] = t === Tile.Stone ? Tile.Dirt : Tile.Grass;
+      w.ore[i] = 0;
+      g.changed.push(i);
+    }
+  };
+  for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x++) clear(x, ay);
+  for (let y = Math.min(ay, by); y <= Math.max(ay, by); y++) clear(bx, y);
+}
+
+const plazaPoint = (v: Village): number | undefined => v.points.find(([, k]) => k === 'plaza')?.[0];
+
+/** Pavimenta o caminho de um ponto da aldeia até a praça (evitando o terreno dos prédios que ainda vão ser feitos). */
+function connect(g: Game, v: Village, tile: number, upto: number): void {
+  const plaza = plazaPoint(v);
+  if (plaza === undefined || plaza === tile) return;
+  const w = g.world;
+  const boxes: Array<[number, number, number, number]> = [];
+  for (let k = upto + 1; k < v.steps.length; k++) {
+    const slot = v.slots[k];
+    const pf = PREFABS[v.steps[k].split(':')[0]];
+    if (!slot || !pf) continue;
+    boxes.push([slot[0] + Math.floor((CELL_W - pf.w) / 2), slot[1] + Math.floor((CELL_H - pf.h) / 2), pf.w, pf.h]);
+  }
+  const cost = (x: number, y: number): number => {
+    for (const [bx, by, bw, bh] of boxes) if (x >= bx - 1 && x <= bx + bw && y >= by - 1 && y <= by + bh) return 14;
+    return w.floor[w.index(x, y)] ? 0.6 : 1;
+  };
+  const sx = tile % w.width;
+  const sy = Math.floor(tile / w.width);
+  const tx = plaza % w.width;
+  const ty = Math.floor(plaza / w.width);
+  pathPolicy.allowCave = false;
+  let path = findPath(w, sx, sy, tx, ty, 5000, { cost });
+  if (!path) {
+    // Preso por pedra, água ou árvores: abre uma passagem e tenta de novo.
+    carve(g, sx, sy, tx, ty);
+    path = findPath(w, sx, sy, tx, ty, 5000, { cost });
+  }
+  if (!path) {
+    // Fora da muralha: abre caminho até o portão mais próximo.
+    const gate = [...v.gates].sort((a, b) => Math.hypot((a % w.width) - sx, Math.floor(a / w.width) - sy) - Math.hypot((b % w.width) - sx, Math.floor(b / w.width) - sy))[0];
+    if (gate !== undefined) {
+      carve(g, sx, sy, gate % w.width, Math.floor(gate / w.width));
+      path = findPath(w, sx, sy, tx, ty, 6000, { cost });
+    }
+  }
+  if (!path) return;
+  const floor = FLOOR_ID[v.culture === 'trade' || v.culture === 'arcane' ? 'floor_brick' : 'floor_stone'];
+  for (const n of [tile, ...path]) {
+    if (g.world.structure[n] !== 0 || g.world.floor[n] !== 0) continue;
+    if (g.villageAt[n] !== 0 && g.villageAt[n] !== v.id) continue;
+    g.world.floor[n] = floor;
+    g.villageAt[n] = v.id;
+    g.changed.push(n);
+  }
+}
+
+/** A aldeia é toda alcançável a partir da praça? Devolve os pontos que ficaram isolados (para testes e correções). */
+export function unreachablePoints(g: Game, v: Village): number[] {
+  const plaza = plazaPoint(v);
+  if (plaza === undefined) return [];
+  const w = g.world;
+  const out: number[] = [];
+  pathPolicy.allowCave = false;
+  for (const [t] of v.points) {
+    if (t === plaza) continue;
+    if (!findPath(w, plaza % w.width, Math.floor(plaza / w.width), t % w.width, Math.floor(t / w.width), 14000)) out.push(t);
+  }
+  return out;
 }
 
 /** Constrói o passo `i` da aldeia. */
@@ -408,7 +564,26 @@ function buildStep(g: Game, v: Village, i: number): void {
   // Centraliza a construção dentro da célula.
   const ox = slot[0] + Math.floor((CELL_W - prefab.w) / 2);
   const oy = slot[1] + Math.floor((CELL_H - prefab.h) / 2);
+  const first = v.points.length;
+  const saved = { houses: v.houses, fields: v.fields.length, towers: v.towers.length, market: v.market };
   prefab.build({ b, g, v, ox, oy, arg });
+  // Rua da entrada do prédio até a praça (e terreno limpo, se algo bloquear).
+  for (const [tile, k] of v.points.slice(first)) if (kind !== 'plaza' && k !== 'indoor') connect(g, v, tile, i);
+  // Expansões fora da muralha só ficam se os moradores conseguirem chegar lá (nada de prédio inacessível).
+  if (i >= v.baseSteps) {
+    const plaza = plazaPoint(v);
+    const w = g.world;
+    pathPolicy.allowCave = false;
+    const blocked = plaza !== undefined && v.points.slice(first).some(([t, k]) => k !== 'indoor' && !findPath(w, plaza % w.width, Math.floor(plaza / w.width), t % w.width, Math.floor(t / w.width), 9000));
+    if (blocked) {
+      b.undo();
+      v.points.length = first;
+      v.houses = saved.houses;
+      v.fields.length = saved.fields;
+      v.towers.length = saved.towers;
+      v.market = saved.market;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ geração
@@ -471,7 +646,7 @@ export function createVillages(g: Game, count = MAX_VILLAGES): void {
   }
   for (let k = 0; k < count; k++) {
     let best: { x: number; y: number; score: number } | null = null;
-    for (let tries = 0; tries < 90; tries++) {
+    for (let tries = 0; tries < 160; tries++) {
       const ang = (k / count) * Math.PI * 2 + (rng.next() - 0.5) * 0.7;
       const rr = 72 + rng.next() * 85;
       const x = Math.round(CENTER_X + Math.cos(ang) * rr * 1.25);
@@ -482,7 +657,7 @@ export function createVillages(g: Game, count = MAX_VILLAGES): void {
       if (!best || score > best.score) best = { x, y, score };
       if (score > 0.9) break;
     }
-    if (!best || best.score < 0.45) continue;
+    if (!best || best.score < 0.55) continue;
     const culture = cultures[k];
     const def = CULTURES[culture];
     const free = def.names.filter((n) => !nameUsed.has(n));
@@ -517,6 +692,7 @@ export function createVillages(g: Game, count = MAX_VILLAGES): void {
       wars: [],
       fields: [],
       towers: [],
+      gates: [],
       points: [],
       houses: 0,
       market: -1,
@@ -526,6 +702,8 @@ export function createVillages(g: Game, count = MAX_VILLAGES): void {
       lastCaravan: -99999,
       lastScout: -99999,
       lastRaid: -99999,
+      festivalUntil: -1,
+      lastFestival: -99999,
       trade: 0,
     };
     // Reserva um terreno por passo (as muralhas não usam).
@@ -548,6 +726,7 @@ export function createVillages(g: Game, count = MAX_VILLAGES): void {
     placed.push(v);
     g.villages.push(v);
     clearTrees(g, v);
+    flattenSite(g, v);
     // Já começa com algumas construções (como uma aldeia que existe há alguns dias).
     const start = 4 + rng.int(7);
     for (let s = 0; s < start && s < v.steps.length; s++) {
@@ -626,7 +805,11 @@ export function economyTick(g: Game, v: Village): void {
   const w = g.world;
   for (const i of v.fields) {
     const cr = w.crop[i];
-    if (cr > 0) {
+    if (cr === 0 && g.vrng.next() < 0.5) {
+      // Sem ninguém para plantar (aldeia longe de nós): a lavoura é replantada sozinha.
+      w.crop[i] = def.crop;
+      w.growth[i] = 0;
+    } else if (cr > 0) {
       w.growth[i] = Math.min(CROPS[cr].grow, w.growth[i] + Math.round((ECON_TICKS * 10) / 3));
       if (w.growth[i] >= CROPS[cr].grow) {
         fieldFood += CROPS[cr].yield;
@@ -634,6 +817,16 @@ export function economyTick(g: Game, v: Village): void {
         w.growth[i] = 0;
       }
     }
+  }
+  // A mata em volta se renova: a aldeia planta árvores novas fora da muralha (os lenhadores não esgotam a floresta).
+  for (let k = 0; k < 3; k++) {
+    const x = v.x + Math.round((g.vrng.next() - 0.5) * 2 * (LAND_X - 2));
+    const y = v.y + Math.round((g.vrng.next() - 0.5) * 2 * (LAND_Y - 2));
+    if (Math.abs(x - v.x) < RING_X + 2 && Math.abs(y - v.y) < RING_Y + 2) continue;
+    if (x < 3 || y < 3 || x >= SURFACE_W - 3 || y >= SURFACE_H - 3) continue;
+    const i = w.index(x, y);
+    const t = w.tiles[i];
+    if ((t === Tile.Grass || t === Tile.Dirt) && !w.trees[i] && !w.structure[i] && g.villageAt[i] === 0 && !w.zone[i]) w.trees[i] = 1 + ((i * 7) % 3);
   }
   // Subsistência: hortas, coleta e caça mantêm o povo (agrícolas têm excedente; mineradoras e militares dependem mais de comércio).
   const SELF: Record<Culture, number> = { military: 0.85, trade: 0.9, farming: 1.7, arcane: 0.95, mining: 0.85, hunters: 1.05 };
