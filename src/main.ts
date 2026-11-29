@@ -1,5 +1,6 @@
 import { unlockSound } from './ui/sound';
 import * as art from './art/sprites';
+import * as magic from './sim/magic';
 import { SURFACE_W } from './sim/world';
 
 import { ITEMS, STRUCTS } from './data/defs';
@@ -129,6 +130,7 @@ async function boot(): Promise<void> {
 
   if (debug) {
     (window as unknown as Record<string, unknown>).__art = art;
+    (window as unknown as Record<string, unknown>).__magic = magic;
     (window as unknown as Record<string, unknown>).__items = ITEMS;
     (window as unknown as Record<string, unknown>).__structs = STRUCTS;
     (window as unknown as Record<string, unknown>).__colony = {
