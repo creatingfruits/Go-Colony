@@ -38,6 +38,8 @@ Adicione `?debug=1` à URL para ver FPS e usar `window.__colony`; `?seed=123` mu
 - **Novos colonos**: atratividade da colônia, viajantes e refugiados que pedem abrigo e Quadro de recrutamento com campanhas por função.
 - **Velocidades 1x/2x/4x** (1x = 30 ticks por segundo), plantações lentas (planeje áreas grandes), invasões espaçadas com 2 minutos de aviso, prioridades de trabalho que valem na hora e obras que tiram itens do caminho.
 - **Móveis grandes**: camas (1×2), mesas, bancadas e estantes (2×1), moinho e fonte (2×2). Uma cadeira na frente da bancada dá +30% de velocidade. Ferramenta Demolir por área.
+- **Território da colônia**: os colonos reconhecem onde fica a colônia (onde há mais construção, muros e torres), passeiam só dentro dos limites e voltam para casa quando estão longe e ociosos. O esquadrão se reúne no centro quando não há ponto marcado (botão 🏠 leva a câmera até lá).
+- **Girar peças** (botão ↻ ou tecla R): camas, mesas e bancadas passam de 1×2 para 2×1. Ao arrastar, uma pré-visualização mostra em verde onde a peça cabe e em vermelho onde não. Bancadas, mesa, estante, camas, moinho e fonte têm arte própria.
 - **Animações por atividade**: carregar nos braços, mexer panela, serrar, tecer, forjar, plantar, comer, conversar.
 - Salvamento automático em IndexedDB (versão 5; saves de versões anteriores não são compatíveis).
 

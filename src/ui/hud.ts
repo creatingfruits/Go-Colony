@@ -1138,6 +1138,7 @@ export class Hud {
         <li><b>Velocidade</b>: 1x, 2x e 4x (no PC: espaço pausa; teclas 1–3). Camas, mesas e bancadas ocupam mais de um tile: toque no canto superior esquerdo.</li>
         <li>Coloque uma <b>cadeira</b> na frente de uma bancada: o colono senta e produz 30% mais rápido. Itens no chão não impedem obras: o colono os tira da frente.</li>
         <li>Prioridade 1 vale na hora: quem está num trabalho menos importante troca quando surge um mais importante (ordens diretas nunca são trocadas).</li>
+        <li><b>Girar</b>: ao escolher uma cama, mesa ou bancada, o botão ↻ Girar (ou a tecla R) troca a orientação; arraste para ver onde a peça cabe (verde) ou não (vermelho). O botão 🏠 leva a câmera à colônia.</li>
         <li>Plantações demoram dias para crescer: faça áreas grandes e escalone o plantio.</li>
         <li>Invasores atacam (e quebram paredes). Há aviso com bastante tempo antes do ataque. Use <b>Militares</b>, <b>Construir → Defesa</b> (muralhas, portões, torres, balistas) e <b>Atrair gente</b> para trazer mais colonos.</li></ol>`,
     );
