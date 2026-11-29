@@ -106,6 +106,7 @@ st(47, 'loom', 'Tear', { wood: 10 }, 40, '#a8743c', '#6a8ee8', 'loom');
 st(48, 'tannery', 'Curtume', { wood: 6, stone: 4 }, 40, '#8a5a2c', '#c89a5a', 'hide');
 st(49, 'masonry', 'Bancada de pedreiro', { stone: 10, wood: 4 }, 40, '#8a8f98', '#b8553a', 'brick');
 st(50, 'brewery', 'Cervejaria', { plank: 5, stone: 4 }, 50, '#8a5a2c', '#e8b030', 'beer');
+st(52, 'arcane_table', 'Mesa arcana', { plank: 6, stone: 4, gem: 2 }, 60, '#5a3a7a', '#b070ff', 'arcane', { light: 3 });
 st(51, 'medbench', 'Enfermaria', { plank: 4, wood: 2 }, 40, '#e8e8e8', '#d8402e', 'cross');
 
 export const FLOORS: Record<number, Buildable> = {
@@ -157,6 +158,7 @@ const SIZES: Record<string, [number, number]> = {
   masonry: [2, 1],
   brewery: [2, 1],
   medbench: [2, 1],
+  arcane_table: [2, 1],
 };
 for (const s of Object.values(STRUCTS)) if (SIZES[s.key]) s.size = SIZES[s.key];
 /** Largura e altura (em tiles) de uma estrutura ou piso. */

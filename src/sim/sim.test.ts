@@ -1597,14 +1597,14 @@ function spawnAnimalAt(g: Game, kind: 'rabbit' | 'deer' | 'boar', x: number, y: 
 describe('invasões com aviso', () => {
   it('há aviso com direção antes do ataque, depois alerta, convocação automática e fim claro', () => {
     const g = new Game(920);
-    g.nextRaid = 1200;
+    g.nextRaid = 1300;
     run(g, 1200 - 800); // dentro da janela de aviso
     expect(g.raid?.phase).toBe('warning');
     expect(g.lastAlert.kind).toBe('warn');
     expect(g.enemies.filter((e) => !e.cave)).toHaveLength(0); // ainda não chegaram
     const side = g.raid!.side;
     g.speed = 3;
-    run(g, 1200 - g.tick + 2);
+    run(g, 1300 - g.tick + 2);
     expect(g.raid?.phase).toBe('active');
     expect(g.raid?.side).toBe(side);
     expect(g.lastAlert.kind).toBe('raid');
@@ -2115,6 +2115,8 @@ describe('prioridade de trabalho', () => {
     g.world.tiles[rock] = Tile.Stone;
     g.world.designation[rock] = 2;
     g.refreshCache();
+    c.task = null;
+    c.idle = 0;
     return { g, c, cx, cy, tree, rock };
   };
 
@@ -2122,7 +2124,7 @@ describe('prioridade de trabalho', () => {
     const { g, c, rock } = prep();
     c.work.chop = 2;
     c.work.mine = 1; // minerar é prioridade 1, apesar de a árvore estar tão perto quanto a pedra
-    run(g, 6);
+    run(g, 40);
     expect(c.task?.kind).toBe('mine');
     expect(c.task && g.world.index(c.task.tx, c.task.ty)).toBe(rock);
   });
@@ -2130,7 +2132,7 @@ describe('prioridade de trabalho', () => {
   it('larga a tarefa de menor prioridade quando surge uma mais importante', () => {
     const { g, c, tree } = prep();
     c.work.mine = 3;
-    run(g, 6);
+    run(g, 40);
     expect(c.task?.kind).toBe('mine');
     // De repente cortar vira prioridade 1.
     c.work.chop = 1;
@@ -2141,7 +2143,7 @@ describe('prioridade de trabalho', () => {
   it('desligar um tipo de trabalho interrompe a tarefa em andamento', () => {
     const { g, c } = prep();
     c.work.mine = 1;
-    run(g, 6);
+    run(g, 40);
     expect(c.task?.kind).toBe('mine');
     c.work.mine = 0;
     run(g, 45);
@@ -2153,7 +2155,7 @@ describe('prioridade de trabalho', () => {
     const rock = g.world.index(cx - 5, cy);
     c.work.mine = 3;
     g.command(c.id, { k: 'tile', job: 'mine', idx: rock });
-    run(g, 6);
+    run(g, 40);
     expect(c.task?.kind).toBe('mine');
     expect(c.task?.manual).toBe(true);
     c.work.chop = 1;

@@ -22,6 +22,7 @@ const TANNERY = 48;
 const MASONRY = 49;
 const BREWERY = 50;
 const MEDBENCH = 51;
+const ARCANE = 52;
 
 const r = (id: string, station: number, inputs: Recipe['in'], out: Recipe['out'], work: number): Recipe => ({
   id,
@@ -121,6 +122,11 @@ export const RECIPES: Recipe[] = [
   // Cervejaria
   r('beer_wheat', BREWERY, { wheat: 3 }, { beer: 2 }, 80),
   r('beer_corn', BREWERY, { corn: 3 }, { beer: 2 }, 80),
+  // Mesa arcana
+  r('mana_potion', ARCANE, { herb: 2, gem: 1 }, { mana_potion: 2 }, 60),
+  r('oak_staff', ARCANE, { wood: 4, cord: 1 }, { oak_staff: 1 }, 70),
+  r('crystal_staff', ARCANE, { wood: 3, gem: 2, cord: 1 }, { crystal_staff: 1 }, 110),
+  r('arcane_staff', ARCANE, { ingot: 2, gem: 4, cord: 2 }, { arcane_staff: 1 }, 170),
   // Enfermaria
   r('bandage', MEDBENCH, { cloth: 1 }, { bandage: 3 }, 40),
   r('bandage_flax', MEDBENCH, { flax: 2 }, { bandage: 2 }, 40),

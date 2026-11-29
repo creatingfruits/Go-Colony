@@ -5,8 +5,8 @@ export * from './crops';
 export * from './structs';
 export * from './recipes';
 
-export type Skill = 'wood' | 'mine' | 'fish' | 'farm' | 'carry' | 'build' | 'craft' | 'smith' | 'cook' | 'combat';
-export const SKILLS: Skill[] = ['wood', 'mine', 'fish', 'farm', 'carry', 'build', 'craft', 'smith', 'cook', 'combat'];
+export type Skill = 'wood' | 'mine' | 'fish' | 'farm' | 'carry' | 'build' | 'craft' | 'smith' | 'cook' | 'combat' | 'magic';
+export const SKILLS: Skill[] = ['wood', 'mine', 'fish', 'farm', 'carry', 'build', 'craft', 'smith', 'cook', 'combat', 'magic'];
 export const SKILL_NAME: Record<Skill, string> = {
   wood: 'Lenha',
   mine: 'Mineração',
@@ -18,6 +18,7 @@ export const SKILL_NAME: Record<Skill, string> = {
   smith: 'Ferraria',
   cook: 'Culinária',
   combat: 'Combate',
+  magic: 'Magia',
 };
 
 /** Tipos de trabalho que podem ser ligados/desligados e priorizados por colono. */
@@ -71,6 +72,7 @@ export const STATION_WORK: Record<number, WorkType> = {
   49: 'craft',
   50: 'cook',
   51: 'craft',
+  52: 'craft',
 };
 
 export type Role =
@@ -83,7 +85,8 @@ export type Role =
   | 'cook'
   | 'smith'
   | 'fisher'
-  | 'soldier';
+  | 'soldier'
+  | 'mage';
 export const ROLES: Role[] = [
   'farmer',
   'woodcutter',
@@ -95,6 +98,7 @@ export const ROLES: Role[] = [
   'smith',
   'fisher',
   'soldier',
+  'mage',
 ];
 export const ROLE_NAME: Record<Role, string> = {
   farmer: 'Fazendeiro',
@@ -107,6 +111,7 @@ export const ROLE_NAME: Record<Role, string> = {
   smith: 'Ferreiro',
   fisher: 'Pescador',
   soldier: 'Soldado',
+  mage: 'Mago',
 };
 export const ROLE_ICON: Record<Role, string> = {
   farmer: '🌾',
@@ -119,6 +124,7 @@ export const ROLE_ICON: Record<Role, string> = {
   smith: '⚒️',
   fisher: '🎣',
   soldier: '⚔️',
+  mage: '🔮',
 };
 export const ROLE_SKILL: Record<Role, Skill> = {
   farmer: 'farm',
@@ -131,6 +137,7 @@ export const ROLE_SKILL: Record<Role, Skill> = {
   smith: 'smith',
   fisher: 'fish',
   soldier: 'combat',
+  mage: 'magic',
 };
 /** Tipo de trabalho principal e secundários de cada função. */
 const ROLE_FOCUS: Record<Role, { main: WorkType[]; side: WorkType[] }> = {
@@ -144,6 +151,7 @@ const ROLE_FOCUS: Record<Role, { main: WorkType[]; side: WorkType[] }> = {
   smith: { main: ['smith'], side: ['mine', 'haul'] },
   fisher: { main: ['fish'], side: ['cook', 'haul'] },
   soldier: { main: [], side: ['haul'] },
+  mage: { main: [], side: ['craft', 'haul'] },
 };
 
 /** Prioridades por tipo de trabalho (0 desligado, 1 alta, 2 média, 3 baixa). */

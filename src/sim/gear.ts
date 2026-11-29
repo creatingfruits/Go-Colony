@@ -1,3 +1,4 @@
+import { FORMS } from '../data/spells';
 import { ITEMS, isGear, type GearSlot, type ItemType } from '../data/items';
 import { manhattan, skillLevel } from './common';
 import type { Game } from './game';
@@ -46,6 +47,7 @@ export function gearScore(type: ItemType): number {
   const d = ITEMS[type];
   if (!d) return 0;
   if (d.cat === 'tool') return (d.power ?? 1) * 100;
+  if (d.focus) return d.focus * 400 + (d.dur ?? 0) / 50;
   if (d.cat === 'weapon') return (d.dmg ?? 0) * 10 * (d.range && d.range > 1 ? 1.15 : 1) + (d.dur ?? 0) / 50;
   if (d.bag) return d.bag.bonus;
   if (d.cat === 'armor') return (d.def ?? 0) * 3;
@@ -82,6 +84,11 @@ export interface WeaponStats {
 }
 
 export function weaponOf(c: Colonist): WeaponStats {
+  if (c.form) {
+    // Metamorfo: golpes da criatura.
+    const f = FORMS[c.form.kind];
+    return { type: null, dmg: Math.round((f.dmg[0] + f.dmg[1]) / 2), cd: f.cd, range: 1, needsAmmo: false };
+  }
   const w = c.equip.weapon;
   if (!w) return { type: null, dmg: 3, cd: 8, range: 1, needsAmmo: false };
   const d = ITEMS[w.type];
@@ -90,6 +97,7 @@ export function weaponOf(c: Colonist): WeaponStats {
 
 /** Redução total de dano (0..0.8). */
 export function armorReduction(c: Colonist): number {
+  if (c.form) return FORMS[c.form.kind].def;
   let def = 0;
   for (const s of ['body', 'head', 'shield'] as GearSlot[]) {
     const gr = c.equip[s];
@@ -136,6 +144,9 @@ export function findBetterGear(g: Game, c: Colonist): { i: number; type: ItemTyp
     if (g.inForeignRoom(c, i)) continue;
     const slot = slotOf(it.type);
     if (!slot) continue;
+    // Cajados são dos magos (e magos só querem cajados na mão).
+    const staff = (ITEMS[it.type].focus ?? 0) > 0;
+    if (slot === 'weapon' && (staff !== !!c.magic)) continue;
     const cur = c.equip[slot];
     let gain = gearScore(it.type) - (cur ? gearScore(cur.type) : -1);
     if (slot === 'body') {

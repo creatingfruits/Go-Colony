@@ -6,6 +6,7 @@ import type { Game } from './game';
 import { efficiency } from './needs';
 import { findPath } from './pathfinding';
 import { killAnimal } from './wildlife';
+import { hasStatus, hurtEnemy, revertForm, tickStatus } from './magic';
 import type { Animal, Colonist, Enemy, EnemyKind } from './types';
 import { SURFACE_H, SURFACE_W, Tile } from './world';
 
@@ -53,6 +54,7 @@ export function spawnEnemy(g: Game, x: number, y: number, kind: EnemyKind = 'rai
     stuck: 0,
     cave: CAVE_KINDS.includes(kind) && g.world.inCave(x),
     home: g.world.index(x, y),
+    status: [],
   };
   g.enemies.push(e);
   return e;
@@ -104,7 +106,15 @@ export function nearestEnemy(g: Game, x: number, y: number, max: number): { enem
 
 /** Aplica dano a um colono, reduzido pela armadura (que também se desgasta). */
 export function damageColonist(g: Game, c: Colonist, raw: number): void {
-  const dmg = Math.max(1, Math.round(raw * (1 - armorReduction(c))));
+  const dmg = Math.max(1, Math.round(raw * (1 - armorReduction(c)) * (hasStatus(c, 'ward') ? 0.6 : 1)));
+  if (c.form) {
+    // Metamorfo: a criatura leva o golpe; quando cai, o mago volta inteiro.
+    c.form.hp -= dmg;
+    c.flash = g.tick;
+    g.emit({ k: 'damage', x: c.x + 0.5, y: c.y, amount: dmg, foe: false });
+    if (c.form.hp <= 0) revertForm(g, c, 'A forma de criatura foi destruída.');
+    return;
+  }
   c.hp -= dmg;
   c.flash = g.tick;
   g.emit({ k: 'damage', x: c.x + 0.5, y: c.y, amount: dmg, foe: false });
@@ -141,6 +151,8 @@ export function killEnemy(g: Game, e: Enemy): void {
   g.enemies = g.enemies.filter((k) => k !== e);
   g.stats.kills++;
   for (const f of g.formations) if (f.target === e.id) f.kills++;
+  g.corpses.push({ x: e.x, y: e.y, kind: e.kind, tick: g.tick });
+  if (g.corpses.length > 14) g.corpses.shift();
   // Espólios: outra forma de obter couro, ferro, armas, seda e gemas.
   const roll = g.rng.next();
   if (e.kind === 'spider') {
@@ -194,13 +206,13 @@ export function colonistAttack(g: Game, c: Colonist, e: Enemy | Animal, dist: nu
       const ranged = range > 1 && wp.needsAmmo && wp.range > 1;
       if (ranged) g.consume('arrow', 1);
       const lvl = skillLevel(c.skills.combat);
-      const total = Math.max(1, Math.round((dmg + g.rng.int(3)) * (1 + lvl * 0.05) * efficiency(c).mult * (opts.dmgMult ?? 1)));
+      const total = Math.max(1, Math.round((dmg + g.rng.int(3)) * (1 + lvl * 0.05) * efficiency(c).mult * (opts.dmgMult ?? 1) * (hasStatus(c, 'bless') ? 1.25 : 1)));
       e.hp -= total;
       e.flash = g.tick;
       c.cd = wp.cd;
       g.emit({ k: 'damage', x: e.x + 0.5, y: e.y, amount: total, foe: true });
       if (ranged) g.emit({ k: 'shot', x: c.x + 0.5, y: c.y + 0.4, tx: e.x + 0.5, ty: e.y + 0.4 });
-      wear(g, c, 'weapon', 1);
+      if (!c.form) wear(g, c, 'weapon', 1);
       g.addXp(c, 'combat', 3);
       if (e.hp <= 0) {
         if ('marked' in e) killAnimal(g, e);
@@ -225,12 +237,68 @@ function triggerTrap(g: Game, e: Enemy): void {
   if (e.hp <= 0) killEnemy(g, e);
 }
 
+/** Ataca um aliado invocado colado no inimigo. Devolve true se atacou. */
+function hitMinion(g: Game, e: Enemy, T: EnemyType, roll: () => number, prefer: boolean): boolean {
+  const m = g.minions.find((k) => Math.abs(k.x - e.x) + Math.abs(k.y - e.y) <= 1);
+  if (!m || e.cd > 0 || (!prefer && g.rng.int(100) >= 40)) return false;
+  const dmg = roll();
+  m.hp -= dmg;
+  m.flash = g.tick;
+  e.cd = T.cd;
+  g.emit({ k: 'damage', x: m.x + 0.5, y: m.y, amount: dmg, foe: false });
+  return true;
+}
+
+/** Foge de quem está mais perto (medo). */
+function fearStep(g: Game, e: Enemy): void {
+  const w = g.world;
+  let from: { x: number; y: number } | null = null;
+  let bd = Infinity;
+  for (const c of g.colonists) {
+    const d = manhattan(e.x, e.y, c.x, c.y);
+    if (d < bd) {
+      bd = d;
+      from = c;
+    }
+  }
+  if (!from) return;
+  let best: [number, number] | null = null;
+  let far = bd;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const x = e.x + dx;
+    const y = e.y + dy;
+    const d = manhattan(x, y, from.x, from.y);
+    if (w.isWalkable(x, y) && (!e.cave || w.inCave(x)) && d > far && !g.enemies.some((k) => k !== e && k.x === x && k.y === y)) {
+      far = d;
+      best = [x, y];
+    }
+  }
+  if (best) {
+    e.facing = best[0] > e.x ? 1 : -1;
+    e.fx = e.x;
+    e.fy = e.y;
+    e.x = best[0];
+    e.y = best[1];
+    e.t = 0;
+  }
+  e.path = [];
+}
+
 export function updateEnemy(g: Game, e: Enemy): void {
   const T = ENEMY_TYPES[e.kind];
   const w = g.world;
+  tickStatus(g, e, (kind, power) => {
+    if (kind === 'burn') hurtEnemy(g, e, power);
+  });
+  if (!g.enemies.includes(e)) return;
+  if (hasStatus(e, 'frozen')) return;
   if (e.cd > 0) e.cd--;
   if (e.t < 1) {
-    e.t = Math.min(1, e.t + 1 / T.move);
+    e.t = Math.min(1, e.t + 1 / (T.move * (hasStatus(e, 'slow') ? 2 : 1)));
+    return;
+  }
+  if (hasStatus(e, 'fear')) {
+    fearStep(g, e);
     return;
   }
   if (e.cave) {
@@ -248,7 +316,7 @@ export function updateEnemy(g: Game, e: Enemy): void {
   }
   if (!target) return;
   if (target.x !== e.x) e.facing = target.x > e.x ? 1 : -1;
-  const roll = () => T.dmg[0] + g.rng.int(T.dmg[1] - T.dmg[0] + 1);
+  const roll = () => Math.max(1, Math.round((T.dmg[0] + g.rng.int(T.dmg[1] - T.dmg[0] + 1)) * (hasStatus(e, 'weak') ? 0.6 : 1)));
 
   if (T.range > 1 && bestD <= T.range) {
     // Arqueiros param a distância e atiram.
@@ -270,6 +338,7 @@ export function updateEnemy(g: Game, e: Enemy): void {
     return;
   }
 
+  if (hitMinion(g, e, T, roll, bestD > 1)) return;
   e.repath--;
   if (e.path.length === 0 || e.repath <= 0) {
     // Invasores atravessam paredes e portas (destruindo-as), mas preferem caminhos livres.
@@ -292,7 +361,7 @@ export function updateEnemy(g: Game, e: Enemy): void {
       return;
     }
   }
-  if (e.path.length > 1) {
+  if (e.path.length > 1 && !hasStatus(e, 'root')) {
     const next = e.path[0];
     const nx = next % w.width;
     const ny = Math.floor(next / w.width);
@@ -335,7 +404,7 @@ function updateMonster(g: Game, e: Enemy, T: EnemyType): void {
   }
   const cavePassable = (x: number, y: number) => w.inCave(x) && w.isWalkable(x, y);
   const step = (nx: number, ny: number): boolean => {
-    if (!cavePassable(nx, ny) || g.enemies.some((k) => k !== e && k.x === nx && k.y === ny)) return false;
+    if (!cavePassable(nx, ny) || hasStatus(e, 'root') || g.enemies.some((k) => k !== e && k.x === nx && k.y === ny)) return false;
     if (nx !== e.x) e.facing = nx > e.x ? 1 : -1;
     e.fx = e.x;
     e.fy = e.y;
@@ -344,7 +413,7 @@ function updateMonster(g: Game, e: Enemy, T: EnemyType): void {
     e.t = 0;
     return true;
   };
-  const roll = () => T.dmg[0] + g.rng.int(T.dmg[1] - T.dmg[0] + 1);
+  const roll = () => Math.max(1, Math.round((T.dmg[0] + g.rng.int(T.dmg[1] - T.dmg[0] + 1)) * (hasStatus(e, 'weak') ? 0.6 : 1)));
 
   if (!target) {
     // Sem ninguém por perto: passeia perto de casa.
@@ -356,6 +425,7 @@ function updateMonster(g: Game, e: Enemy, T: EnemyType): void {
     }
     return;
   }
+  if (hitMinion(g, e, T, roll, bestD > 1)) return;
   if (target.x !== e.x) e.facing = target.x > e.x ? 1 : -1;
   if (bestD === 1) {
     if (e.cd <= 0) {

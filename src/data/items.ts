@@ -33,6 +33,10 @@ export interface ItemDef {
   /** Bônus de humor ao consumir (dura `moodTicks`). */
   mood?: number;
   moodTicks?: number;
+  /** Mana recuperada ao beber. */
+  mana?: number;
+  /** Cajado: reforça as magias e a recuperação de mana (0.15 = +15%). */
+  focus?: number;
   /** Equipamento. */
   dur?: number;
   slot?: GearSlot;
@@ -180,6 +184,7 @@ export const ITEMS: Record<ItemType, ItemDef> = {
     mood: 3,
     moodTicks: 1500,
   },
+  mana_potion: { name: 'Poção de mana', cat: 'drink', value: 14, icon: 'manapotion', mana: 45, mood: 2, moodTicks: 600 },
   herbal_tea: {
     name: 'Chá de ervas',
     cat: 'drink',
@@ -224,6 +229,9 @@ export const ITEMS: Record<ItemType, ItemDef> = {
   iron_spear: weapon('Lança de ferro', 30, 'spear', 11, 10, 300, IRON, { range: 2 }),
   sword: weapon('Espada de ferro', 45, 'sword', 12, 9, 350, IRON),
   steel_sword: weapon('Espada de aço', 100, 'sword', 16, 8, 700, STEEL),
+  oak_staff: weapon('Cajado de carvalho', 18, 'staff', 3, 10, 220, WOOD, { focus: 0.15 }),
+  crystal_staff: weapon('Cajado de cristal', 70, 'staff', 4, 10, 420, '#58c8f0', { focus: 0.3 }),
+  arcane_staff: weapon('Cajado arcano', 160, 'staff', 5, 9, 800, '#b070ff', { focus: 0.5 }),
   bow: weapon('Arco', 14, 'bow', 7, 14, 200, WOOD, { range: 7, ammo: 'arrow' }),
   // Armaduras
   leather_cap: armor('Gorro de couro', 10, 'cap', 'head', 4, 0, 150, LEATHER),

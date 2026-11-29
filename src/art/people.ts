@@ -14,7 +14,8 @@ export type HatKind =
   | 'bucket'
   | 'hood'
   | 'horns'
-  | 'wool';
+  | 'wool'
+  | 'wizard';
 
 export interface PersonLook {
   skin: string;
@@ -75,6 +76,7 @@ const ROLE_HAT: Record<Role, { kind: HatKind; color: string } | null> = {
   smith: { kind: 'leathercap', color: '#7a5128' },
   fisher: { kind: 'bucket', color: '#4a9a6a' },
   soldier: null,
+  mage: { kind: 'wizard', color: '#6a4fc8' },
 };
 const ROLE_APRON: Partial<Record<Role, string>> = { cook: '#f4f4f0', smith: '#6a4a2a', crafter: '#c8a878' };
 
@@ -200,6 +202,15 @@ function hat(ctx: Ctx, kind: HatKind, c: string): void {
       rbox(ctx, -3.3, -19, 6.6, 3.4, 1.2, c, 0.65);
       lin(ctx, -3.2, -17.6, 3.2, -17.6, shade(c, 0.7), 0.4);
       break;
+    case 'wizard': {
+      // Chapéu pontudo de mago, com aba larga, faixa e estrela.
+      ell(ctx, 0, -15.6, 6.4, 1.6, shade(c, 0.85), 0.7);
+      poly(ctx, [-3.8, -15.8, 3.8, -15.8, 1.4, -22, -2.4, -23.4], c, 0.8, true);
+      poly(ctx, [-3.8, -15.8, 3.8, -15.8, 3.5, -17, -3.5, -17], shade(c, 0.7), 0.4);
+      dot(ctx, 0.4, -19.4, 0.8, '#ffe27a');
+      lin(ctx, -2.4, -23.4, -3.6, -22.4, shade(c, 1.2), 0.5);
+      break;
+    }
     case 'hood':
       ctx.beginPath();
       ctx.moveTo(-4.6, -9.6);
@@ -468,7 +479,7 @@ export function drawPerson(ctx: Ctx, look: PersonLook, pose: PersonPose): void {
 
 // ------------------------------------------------------------------ inimigos e monstros
 
-export type EnemyArt = 'raider' | 'archer' | 'brute' | 'spider' | 'bat' | 'goblin' | 'golem';
+export type EnemyArt = 'raider' | 'archer' | 'brute' | 'spider' | 'bat' | 'goblin' | 'golem' | 'skeleton' | 'wisp';
 
 const ENEMY_LOOK: Record<'raider' | 'archer' | 'brute' | 'goblin', PersonLook> = {
   raider: { skin: '#c8956a', hair: '#2a1a14', hairStyle: 4, shirt: '#8a2a2a', pants: '#3a2a2a', hat: { kind: 'bandana', color: '#c03030' } },
@@ -481,6 +492,8 @@ export function drawEnemy(ctx: Ctx, kind: EnemyArt, pose: PersonPose): void {
   if (kind === 'spider') return drawSpider(ctx, pose);
   if (kind === 'bat') return drawBat(ctx, pose);
   if (kind === 'golem') return drawGolem(ctx, pose);
+  if (kind === 'skeleton') return drawSkeleton(ctx, pose);
+  if (kind === 'wisp') return drawWisp(ctx, pose);
   drawPerson(ctx, ENEMY_LOOK[kind], pose);
 }
 
@@ -544,6 +557,61 @@ function drawBat(ctx: Ctx, pose: PersonPose): void {
   ctx.restore();
 }
 
+/** Esqueleto reanimado: ossos claros, olhos brilhantes e uma lasca de arma. */
+function drawSkeleton(ctx: Ctx, pose: PersonPose): void {
+  ctx.save();
+  ctx.scale(pose.facing, 1);
+  const s = Math.sin(pose.walk);
+  const bone = '#e8e4d4';
+  for (const x of [-1.3, 1.3]) {
+    const sw = pose.moving ? Math.sin(pose.walk + (x > 0 ? Math.PI : 0)) * 1.9 : 0;
+    limb(ctx, x, -5.6, x + sw, -0.8, bone, 1.3, 0.55);
+  }
+  rbox(ctx, -3, -11.4, 6, 6, 1.2, '#d8d4c0', 0.7);
+  for (const y of [-10, -8.4, -6.8]) lin(ctx, -2.4, y, 2.4, y, '#8a8672', 0.5);
+  lin(ctx, 0, -11.4, 0, -5.6, '#8a8672', 0.5);
+  const sw2 = pose.fighting ? Math.sin(pose.t * 14) * 1.4 : pose.moving ? -0.5 * s : 0;
+  limb(ctx, -3, -10.6, -3.4 - sw2, -5.4, bone, 1.2, 0.5);
+  limb(ctx, 3, -10.6, 4.6 + sw2, -6.4, bone, 1.2, 0.5);
+  lin(ctx, 4.6 + sw2, -6.4, 6 + sw2, -11.4, '#8e939c', 0.9);
+  ell(ctx, 0, -14.2, 3.5, 3.6, bone, 0.75);
+  rbox(ctx, -2, -12.4, 4, 1.3, 0.4, '#d8d4c0', 0.4, false);
+  for (const x of [-1.3, 1.3]) {
+    ell(ctx, x, -14.4, 0.95, 1.1, '#201830', 0, false);
+    dot(ctx, x, -14.4, 0.45, '#7aff9a');
+  }
+  if (pose.flash) {
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = 'rgba(255,70,70,0.45)';
+    ctx.fillRect(-12, -24, 24, 26);
+  }
+  ctx.restore();
+}
+
+/** Espírito elemental: chama flutuante com núcleo claro (a cor vem de `look.shirt`). */
+function drawWisp(ctx: Ctx, pose: PersonPose): void {
+  ctx.save();
+  const bob = Math.sin(pose.t * 4) * 1.2;
+  const c = pose.held?.color ?? '#7ad8ff';
+  ell(ctx, 0, 0, 3.4, 0.9, 'rgba(0,0,0,0.25)', 0, false);
+  ctx.globalAlpha = 0.35;
+  ell(ctx, 0, -7 + bob, 6.4, 6.4, c, 0, false);
+  ctx.globalAlpha = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, -3 + bob);
+  ctx.bezierCurveTo(-4.4, -6 + bob, -2.4, -11 + bob, 0, -14 + bob);
+  ctx.bezierCurveTo(2.4, -11 + bob, 4.4, -6 + bob, 0, -3 + bob);
+  ctx.fillStyle = c;
+  ctx.fill();
+  ctx.lineWidth = 0.6;
+  ctx.strokeStyle = OUT;
+  ctx.stroke();
+  ell(ctx, 0, -7.4 + bob, 1.8, 2.6, '#ffffff', 0, false);
+  dot(ctx, -0.9, -8 + bob, 0.4, '#202040');
+  dot(ctx, 0.9, -8 + bob, 0.4, '#202040');
+  ctx.restore();
+}
+
 function drawGolem(ctx: Ctx, pose: PersonPose): void {
   ctx.save();
   ctx.scale(pose.facing * 1.35, 1.35);
@@ -585,7 +653,7 @@ function drawGolem(ctx: Ctx, pose: PersonPose): void {
 
 // ------------------------------------------------------------------ animais selvagens
 
-export type AnimalArt = 'rabbit' | 'deer' | 'boar';
+export type AnimalArt = 'rabbit' | 'deer' | 'boar' | 'wolf';
 
 export interface AnimalPose {
   facing: 1 | -1;
@@ -654,6 +722,26 @@ export function drawAnimal(ctx: Ctx, kind: AnimalArt, pose: AnimalPose): void {
       lin(ctx, 6 + dx, -15.4 + breathe, 5.6 + dx + a * 4, -19 + breathe, '#e8dcc0', 0.5);
       lin(ctx, 5.8 + dx + a * 2, -17 + breathe, 7.2 + dx, -18.4 + breathe, '#e8dcc0', 0.4);
     }
+  } else if (kind === 'wolf') {
+    // Lobo espectral: corpo cinza-azulado com brilho e cauda longa.
+    const leg = (x: number, ph: number, c: string) => {
+      const sw = pose.moving ? Math.sin(pose.walk + ph) * 2.4 : 0;
+      limb(ctx, x, -5, x + sw, -0.6, c, 1.2, 0.5);
+    };
+    leg(-3.6, Math.PI, '#6a78a0');
+    leg(3.6, 0, '#6a78a0');
+    ctx.save();
+    ctx.translate(-5.4, -7);
+    ctx.rotate(-0.6 + Math.sin(pose.t * 5) * 0.2);
+    ell(ctx, -1.6, 0, 3.2, 1.2, '#8a98c0', 0.6);
+    ctx.restore();
+    ell(ctx, 0, -6.6 + breathe, 5.6, 2.8, '#8a98c0', 0.8);
+    leg(-1.6, 0, '#7a88b0');
+    leg(4.6, Math.PI, '#7a88b0');
+    ell(ctx, 6, -8 + breathe, 2.6, 2.2, '#9aa8d0', 0.8);
+    poly(ctx, [5.2, -9.8 + breathe, 5.6, -12 + breathe, 6.8, -10 + breathe], '#7a88b0', 0.5);
+    poly(ctx, [7.4, -7.6 + breathe, 9.6, -7 + breathe, 7.8, -6 + breathe], '#b8c4e8', 0.5);
+    dot(ctx, 6.8, -8.4 + breathe, 0.5, '#7affff');
   } else {
     const leg = (x: number, ph: number) => {
       const sw = pose.moving ? Math.sin(pose.walk + ph) * 1.8 : 0;

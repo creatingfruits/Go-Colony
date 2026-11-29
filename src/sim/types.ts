@@ -22,7 +22,8 @@ export type TaskKind =
   | 'flee'
   | 'hunt'
   | 'garrison'
-  | 'patrol';
+  | 'patrol'
+  | 'meditate';
 
 export interface Task {
   kind: TaskKind;
@@ -102,11 +103,8 @@ export type Command =
 /** Postura do esquadrão em alerta: segura o ponto, defende a área ou persegue qualquer invasor. */
 export type Stance = 'hold' | 'defend' | 'charge';
 
-/** Elementos de afinidade mágica. */
-export type Element = 'fire' | 'ice' | 'storm' | 'nature' | 'light' | 'shadow';
-/** Linhagens raras: necromante (ergue mortos), invocador (convoca aliados), metamorfo (vira criaturas). */
-export type Archetype = 'none' | 'necromancer' | 'summoner' | 'shapeshifter';
-export type StatusKind = 'frozen' | 'burn' | 'root' | 'fear' | 'slow' | 'haste' | 'bless' | 'ward' | 'regen' | 'weak';
+import type { Archetype, Element, MinionKind, StatusKind } from '../data/spells';
+export type { Archetype, Element, MinionKind, StatusKind };
 
 /** Efeito temporário (gelo, queimadura, bênção...) em colono, inimigo ou aliado. */
 export interface Status {
@@ -126,8 +124,8 @@ export interface MageData {
   spells: string[];
   /** Tick em que cada magia fica pronta de novo. */
   cd: Record<string, number>;
-  /** Lançou algo neste tick (animação). */
-  casting: boolean;
+  /** Tick do último lançamento (animação). */
+  lastCast: number;
   /** Está meditando para recuperar mana. */
   meditating: boolean;
   level: number;
@@ -249,6 +247,26 @@ export interface Offer {
   kind: 'wanderer' | 'refugee' | 'recruit';
 }
 
+/** Criatura aliada invocada (esqueleto, lobo, espírito, golem): luta pelo dono por um tempo. */
+export interface Minion {
+  id: number;
+  kind: MinionKind;
+  owner: number;
+  element: Element;
+  x: number;
+  y: number;
+  fx: number;
+  fy: number;
+  t: number;
+  facing: 1 | -1;
+  hp: number;
+  maxHp: number;
+  cd: number;
+  flash: number;
+  until: number;
+  status: Status[];
+}
+
 export type Weather = 'clear' | 'rain' | 'snow';
 
 export type AnimalKind = 'rabbit' | 'deer' | 'boar';
@@ -298,6 +316,7 @@ export interface Enemy {
   cave: boolean;
   /** Tile de origem (monstros voltam para perto dele). */
   home: number;
+  status: Status[];
 }
 
 export interface GameEvent {
@@ -316,6 +335,7 @@ export type FxEvent =
   | { k: 'damage'; x: number; y: number; amount: number; foe: boolean }
   | { k: 'death'; x: number; y: number; foe: boolean }
   | { k: 'shot'; x: number; y: number; tx: number; ty: number }
+  | { k: 'spell'; x: number; y: number; tx: number; ty: number; el: string; kind: 'bolt' | 'aoe' | 'heal' | 'buff' | 'summon' | 'raise' | 'shift'; r?: number }
   | { k: 'crash'; x: number; y: number };
 
 export interface Rect {

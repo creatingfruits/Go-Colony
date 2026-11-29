@@ -70,6 +70,14 @@ export const UPRIGHT: Record<string, IconFn> = {
     ctx.lineWidth = 0.45;
     ctx.stroke();
   },
+  staff: (ctx, c) => {
+    // Cajado com orbe luminoso (a cor do item é a cor do orbe).
+    limb(ctx, 8, 15, 8, 4, WOOD, 1.5, 0.5);
+    lin(ctx, 7.7, 14, 7.7, 5, WOOD_LIGHT, 0.35);
+    poly(ctx, [5.6, 5, 8, 2.2, 10.4, 5, 8, 6.4], WOOD_DARK, 0.6);
+    ell(ctx, 8, 3.2, 2.4, 2.4, c, 0.7);
+    ell(ctx, 7.2, 2.4, 0.8, 0.8, 'rgba(255,255,255,0.8)', 0, false);
+  },
   sword: (ctx, c) => {
     metalPoly(ctx, [8, 0.6, 9.5, 2.2, 9.5, 10, 6.5, 10, 6.5, 2.2], c);
     lin(ctx, 8, 1.8, 8, 9.4, shade(c, 0.65), 0.4);
@@ -398,6 +406,22 @@ const ICONS: Record<string, IconFn> = {
     lin(ctx, 8, 5.4, 8, 13.6, '#b8601a', 0.35);
     limb(ctx, 8, 5, 8.6, 2.6, '#4a8a3a', 1.2, 0.4);
     gloss(ctx, 6.6, 6.4, 1.2, 3, 0.35);
+  },
+  manapotion: (ctx) => {
+    rbox(ctx, 6.4, 1.8, 3.2, 3, 0.7, '#c9a35a', 0.6);
+    ctx.beginPath();
+    ctx.moveTo(6.6, 4.6);
+    ctx.bezierCurveTo(1.6, 7.6, 2.6, 14.6, 8, 14.6);
+    ctx.bezierCurveTo(13.4, 14.6, 14.4, 7.6, 9.4, 4.6);
+    ctx.closePath();
+    ctx.fillStyle = '#5a78ff';
+    ctx.fill();
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = OUT;
+    ctx.stroke();
+    ell(ctx, 8, 10, 3.6, 2.6, '#9ab4ff', 0.3, false);
+    for (const [x, y] of [[6.6, 8.6], [9.4, 11], [8, 12.6]]) dot(ctx, x, y, 0.5, '#e0ecff');
+    gloss(ctx, 4.6, 8, 1.2, 4, 0.5);
   },
   bread: (ctx) => {
     ctx.beginPath();

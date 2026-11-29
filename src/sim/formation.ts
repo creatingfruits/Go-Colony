@@ -2,6 +2,7 @@ import { manhattan } from './common';
 import { colonistAttack, nearestEnemy } from './combat';
 import type { Game } from './game';
 import { armorReduction, weaponOf } from './gear';
+import { mageCombat } from './magic';
 import { findPath } from './pathfinding';
 import type { Colonist, Enemy } from './types';
 import { STAIRS_X, STAIRS_Y, SURFACE_W } from './world';
@@ -40,6 +41,7 @@ export interface Formation {
 /** Classe na formação: 0 linha de frente (corpo a corpo), 1 meio (suporte/curandeiros), 2 retaguarda (à distância). */
 export function rowClass(c: Colonist): 0 | 1 | 2 {
   const wp = weaponOf(c);
+  if (c.form) return 0;
   if (c.magic && c.magic.archetype !== 'shapeshifter') return c.magic.role === 'support' ? 1 : 2;
   return wp.range > 2 ? 2 : 0;
 }
@@ -409,10 +411,15 @@ export function memberStep(g: Game, c: Colonist, f: Formation): void {
       else goTo(slot[0], slot[1]);
       return;
     }
-    if (!c.magic || !c.magic.casting) {
+    if (c.magic && !c.form) {
+      // Magos lançam suas magias do alto da retaguarda; sem mana, atacam com o cajado à distância curta.
+      const r = mageCombat(g, c);
+      if (r === 'none' && dist <= 5) colonistAttack(g, c, foe, dist, { stationary: true });
+      c.fighting = true;
+    } else {
       c.fighting = true;
       colonistAttack(g, c, foe, dist, { stationary: true });
-    } else c.fighting = true;
+    }
     if (dist > 9) goTo(slot[0], slot[1]);
     return;
   }

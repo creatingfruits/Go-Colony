@@ -47,13 +47,16 @@ import { arriveCraft, completeCraft, tryCraft } from './craft';
 import { canUseBag, carryBonus, equipGear, findBetterGear, slotOf, toolPower, wear, weaponOf } from './gear';
 import { efficiency, moodFactors, walkSpeed } from './needs';
 import { findPath, pathPolicy } from './pathfinding';
+import { formSpeed, hasStatus, makeMage, mageStep, refreshSpells, updateMagicState, updateMinion } from './magic';
 import { BALLISTA_ID, CHAIR_ID, POST_ID, TOWER_ID, sizeRot } from '../data/structs';
+import { FORMS } from '../data/spells';
 import { type Formation, createFormation, disbandFormation, finishExpedition, memberStep, updateFormation, membersOf } from './formation';
 import { designateHunt, populateWildlife, respawnWildlife, spawnHerd, updateAnimal } from './wildlife';
 import { BOARD_ID, GATES, SCARECROW_ID } from '../data/structs';
 import { CHEST_ID, CHEST_SLOTS, CHEST_STOCK_RADIUS, presetAccepts } from './storage';
 import { Random } from './rng';
 import type {
+  Minion,
   MineAccess,
   Offer,
   AlertMsg,
@@ -145,6 +148,9 @@ export class Game {
   nextEvent = DAY_TICKS * 3;
   turretCd = new Map<number, number>();
   formations: Formation[] = [];
+  /** Aliados invocados e restos de inimigos (matéria-prima do necromante). */
+  minions: Minion[] = [];
+  corpses: Array<{ x: number; y: number; kind: string; tick: number }> = [];
   /** Quem pode entrar na mina. Depois de construída, o jogador escolhe. */
   mineAccess: MineAccess = 'closed';
   /** A mina acabou de abrir: a interface pergunta o que fazer. */
@@ -329,6 +335,7 @@ export class Game {
       hair: id % 5,
       cloth: (id * 2) % 5,
     };
+    if (r === 'mage') makeMage(this, c);
     this.colonists.push(c);
     return c;
   }
@@ -1110,6 +1117,7 @@ export class Game {
     c.work = rolePreset(role, only);
     c.focus = null;
     if (role === 'soldier') c.squad = true;
+    if (role === 'mage' && !c.magic) makeMage(this, c);
   }
 
   setFocus(id: number, focus: WorkType | null): void {
@@ -1141,6 +1149,8 @@ export class Game {
     for (const e of [...this.enemies]) updateEnemy(this, e);
     for (const a of [...this.animals]) updateAnimal(this, a);
     this.updateTurrets();
+    for (const m of [...this.minions]) updateMinion(this, m);
+    if (this.tick % 60 === 0) this.corpses = this.corpses.filter((k) => this.tick - k.tick < 900);
     if (this.tick >= this.weatherUntil) this.rollWeather();
     if (this.tick >= this.nextEvent) this.randomEvent();
     if (this.tick % DAY_TICKS === 0) respawnWildlife(this);
@@ -1791,6 +1801,8 @@ export class Game {
         return 'farm';
       case 'build':
         return 'build';
+      case 'meditate':
+        return 'magic';
       case 'supply':
       case 'haul':
         return 'carry';
@@ -1808,6 +1820,10 @@ export class Game {
     const before = skillLevel(c.skills[skill]);
     c.skills[skill] += amount;
     const after = skillLevel(c.skills[skill]);
+    if (after > before && skill === 'magic' && c.magic) {
+      const fresh = refreshSpells(c);
+      if (fresh.length) this.log(`${c.name} aprendeu: ${fresh.join(', ')}!`, 'good');
+    }
     if (after > before) {
       this.say(c, '⭐', 60);
       this.log(`${c.name} subiu para o nível ${after} em ${SKILL_NAME[skill]}.`, 'good');
@@ -1836,6 +1852,7 @@ export class Game {
       c.buffs = c.buffs.filter((b) => b.until > this.tick);
     }
 
+    updateMagicState(this, c);
     if (c.hp <= 0) {
       this.killColonist(c, c.hunger <= 0 ? 'de fome' : 'em combate');
       return;
@@ -1876,6 +1893,7 @@ export class Game {
 
     c.fighting = false;
     const foe = nearestEnemy(this, c.x, c.y, this.squad.drafted && c.squad && this.squad.stance === 'charge' ? 40 : 14);
+    if (foe && c.magic && !c.form && mageStep(this, c, foe)) return;
     if (foe) {
       if (this.wantsFight(c, foe.dist, foe.enemy)) {
         if (c.task) this.abortTask(c);
@@ -2014,6 +2032,8 @@ export class Game {
     const f = w.floor[next];
     const terrain = w.tiles[next] === Tile.Shallow ? 0.6 : w.tiles[next] === Tile.Sand ? 0.92 : 1;
     c.stepSpeed = walkSpeed(c, (f ? FLOORS[f].speed ?? 1 : 1) * terrain);
+    if (c.form) c.stepSpeed = formSpeed(c);
+    if (hasStatus(c, 'haste')) c.stepSpeed = Math.min(2, c.stepSpeed * 1.45);
     c.fx = teleport ? nx : c.x;
     c.fy = teleport ? ny : c.y;
     c.x = nx;
@@ -2124,6 +2144,7 @@ export class Game {
     if (c.energy < 40 && this.tryConsume(c, 'energy')) return;
     if (c.hp < 60 && this.tryConsume(c, 'heal')) return;
     if (c.mood < 30 && this.tryConsume(c, 'mood')) return;
+    if (c.magic && c.magic.mana < c.magic.maxMana * 0.3 && this.tryConsume(c, 'mana')) return;
     if (c.carrying && this.tryDeliver(c)) return;
     // Posto escolhido pelo jogador: o soldado vai e fica lá mesmo sem alerta.
     if (c.post >= 0 && !c.autoPost && c.hp > 40 && this.tryGuard(c)) return;
@@ -2137,6 +2158,7 @@ export class Game {
       return;
     }
     for (const wt of this.workOrder(c)) if (this.tryWorkType(c, wt)) return;
+    if (c.magic && c.magic.mana < c.magic.maxMana * 0.85 && this.tryMeditate(c)) return;
     if (c.squad && this.squad.patrolOn && !this.squad.drafted && this.tryPatrol(c)) return;
     if (this.rng.int(100) < 40 && this.tryChat(c)) return;
     if (!this.tryWander(c)) c.idle = 10;
@@ -2243,11 +2265,11 @@ export class Game {
   // ---- consumo (comer, beber, curar)
 
   /** Escolhe o melhor item para a necessidade. Retorna o índice do tile ou -1. */
-  findConsumable(c: Colonist, need: 'hunger' | 'energy' | 'heal' | 'mood'): number {
+  findConsumable(c: Colonist, need: 'hunger' | 'energy' | 'heal' | 'mood' | 'mana'): number {
     return this.findConsumableStack(c, need)?.i ?? -1;
   }
 
-  findConsumableStack(c: Colonist, need: 'hunger' | 'energy' | 'heal' | 'mood'): { i: number; type: ItemType } | null {
+  findConsumableStack(c: Colonist, need: 'hunger' | 'energy' | 'heal' | 'mood' | 'mana'): { i: number; type: ItemType } | null {
     let best: { i: number; type: ItemType } | null = null;
     let bestScore = -Infinity;
     const own = this.cache.own.get(c.id);
@@ -2258,6 +2280,7 @@ export class Game {
       if (need === 'hunger') value = d.food ?? 0;
       else if (need === 'energy') value = d.energy ?? 0;
       else if (need === 'heal') value = d.heal ?? 0;
+      else if (need === 'mana') value = d.mana ?? 0;
       else value = d.cat === 'drink' ? d.mood ?? 0 : 0;
       if (value <= 0) continue;
       // Comida pronta é preferida; ingredientes crus só quando necessário.
@@ -2272,7 +2295,7 @@ export class Game {
     return best;
   }
 
-  tryConsume(c: Colonist, need: 'hunger' | 'energy' | 'heal' | 'mood'): boolean {
+  tryConsume(c: Colonist, need: 'hunger' | 'energy' | 'heal' | 'mood' | 'mana'): boolean {
     const found = this.findConsumableStack(c, need);
     if (!found) {
       if (need === 'hunger' && c.hunger < 35 && !c.bubble && this.rng.int(100) < 3) this.say(c, '😫', 50);
@@ -2432,6 +2455,11 @@ export class Game {
     const dt = manhattan(fx, fy, tile % w.width, Math.floor(tile / w.width));
     const dc = manhattan(fx, fy, chest % w.width, Math.floor(chest / w.width));
     return dc <= dt + 14 ? chest : tile;
+  }
+
+  /** Mago ocioso medita para recuperar mana (e ganha um pouco de experiência). */
+  private tryMeditate(c: Colonist): boolean {
+    return this.begin(c, 'meditate', { tx: c.x, ty: c.y, sx: c.x, sy: c.y }, [], 160);
   }
 
   /** Abastece a despensa pessoal: leva comida pronta, café e remédios para o baú do próprio quarto. */
@@ -3122,6 +3150,7 @@ export class Game {
     c.hunger = Math.min(100, c.hunger + (d.food ?? 0));
     c.energy = Math.min(100, c.energy + (d.energy ?? 0));
     c.hp = Math.min(100, c.hp + (d.heal ?? 0));
+    if (d.mana && c.magic) c.magic.mana = Math.min(c.magic.maxMana, c.magic.mana + d.mana);
     if (d.mood) c.buffs.push({ label: d.name, mood: d.mood, until: this.tick + (d.moodTicks ?? 1500) });
     if (d.cat === 'food' && this.cache.table.some((t) => manhattan(c.x, c.y, t % this.world.width, Math.floor(t / this.world.width)) <= 4)) {
       c.buffs.push({ label: 'Comeu à mesa', mood: 4, until: this.tick + DAY_TICKS / 2 });
@@ -3271,9 +3300,12 @@ export class Game {
     return {
       ...c,
       formation: -1,
+      magic: c.magic ? { ...c.magic, spells: [...c.magic.spells], cd: { ...c.magic.cd } } : null,
+      form: c.form ? { ...c.form } : null,
+      status: (c.status ?? []).map((s) => ({ ...s })),
       carrying: c.carrying ? { ...c.carrying } : null,
       equip: Object.fromEntries(Object.entries(c.equip).map(([k, g]) => [k, g ? { ...g } : g])),
-      skills: { ...c.skills },
+      skills: { ...c.skills, magic: c.skills.magic ?? 0 },
       work: { ...c.work },
       cmds: reset ? [] : c.cmds.map((k) => ({ ...k })),
       buffs: c.buffs.map((b) => ({ ...b })),
@@ -3318,6 +3350,8 @@ export class Game {
     this.mineAccess = s.mineAccess ?? 'open'; // saves antigos: comportamento anterior
     this.minePrompt = false;
     this.formations = [];
+    this.minions = [];
+    this.corpses = [];
     if (this.mineBuilt) {
       const entrance = w.structure.indexOf(MINE_ENTRANCE);
       const stairs = w.structure.indexOf(STAIRS);
@@ -3328,7 +3362,7 @@ export class Game {
     }
     this.workDone = new Map(s.workDone);
     this.colonists = s.colonists.map((c) => this.cloneColonist(c, false));
-    this.enemies = s.enemies.map((e) => ({ ...e }));
+    this.enemies = s.enemies.map((e) => ({ ...e, status: (e.status ?? []).map((st) => ({ ...st })) }));
     this.events = s.events.map((e) => ({ ...e }));
     this.stats = JSON.parse(JSON.stringify(s.stats)) as Stats;
     this.squad = { ...this.squad, ...s.squad, patrol: (s.squad.patrol ?? []).map((p) => ({ ...p })) };
@@ -3350,6 +3384,7 @@ export class Game {
 
 export function taskLabel(c: Colonist): string {
   if (c.task?.kind === 'hunt') return 'Caçando';
+  if (c.form) return `Em forma de ${FORMS[c.form.kind]?.name.toLowerCase() ?? 'criatura'}`;
   if (c.inTower >= 0) return 'Na torre de vigia';
   if (c.task?.kind === 'guard') return c.post >= 0 ? 'No posto' : 'De guarda';
   if (c.fighting) return 'Lutando';
@@ -3377,6 +3412,7 @@ export function taskLabel(c: Colonist): string {
     hunt: 'Caçando',
     garrison: 'Subindo na torre',
     patrol: 'Patrulhando',
+    meditate: 'Meditando',
   };
   return names[c.task.kind];
 }
